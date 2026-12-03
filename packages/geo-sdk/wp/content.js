@@ -213,7 +213,15 @@ async function publish(payload = {}, options = {}) {
   }
 
   if (language) {
-    await setLanguage(post.id, { language, translationGroup: translationGroup || null }, options);
+    const langRes = await setLanguage(post.id, { language, translationGroup: translationGroup || null }, options);
+    // The docs theme resolves sibling translations from the `_tengence_doc_translation_key`
+    // post meta, not from the translation taxonomy term written by the plugin. Without
+    // this mirror the doc publishes but its hreflang / language switcher stay self-only.
+    if (postType === 'tengence_doc' && translationGroup) {
+      const groupSlug = (langRes && langRes.data && langRes.data.translation_group)
+        || String(translationGroup).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      await update(post.id, { postType, meta: { _tengence_doc_translation_key: groupSlug } }, options);
+    }
     // A freshly created translation may have received a suffixed slug before the
     // language term existed; normalise it now that the language is known.
     if (created && post.slug && post.slug !== fields.slug) {

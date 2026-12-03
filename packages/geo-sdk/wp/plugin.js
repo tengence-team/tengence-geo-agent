@@ -32,23 +32,24 @@ const { request } = require('./request');
  */
 function pluginTarget(siteKey) {
   const SITE = siteKey ? loadSite(siteKey) : loadSite();
-  const siteId = process.env.TENGENCE_SITE_ID;
-  const secret = process.env.TENGENCE_SECRET;
-  const wpUrl = process.env.WP_URL || '';
-  const wpApiUrl = process.env.WP_API_URL || `${wpUrl}/wp-json`;
+  const env = SITE.env || {};
+  const siteId = env.TENGENCE_SITE_ID;
+  const secret = env.TENGENCE_SECRET;
+  const wpUrl = env.WP_URL || '';
+  const wpApiUrl = env.WP_API_URL || `${wpUrl}/wp-json`;
 
   if (!siteId || !secret) {
     throw new Error(
       `Missing plugin API credentials: set TENGENCE_SITE_ID / TENGENCE_SECRET in sites/${SITE.siteKey}/.env`
     );
   }
-  if (!wpUrl && !process.env.TENGENCE_API_URL) {
+  if (!wpUrl && !env.TENGENCE_API_URL) {
     throw new Error(
       `Missing plugin API endpoint: set TENGENCE_API_URL (or WP_URL) in sites/${SITE.siteKey}/.env`
     );
   }
 
-  const base = process.env.TENGENCE_API_URL || `${wpApiUrl.replace(/\/$/, '')}/tengence/v1`;
+  const base = env.TENGENCE_API_URL || `${wpApiUrl.replace(/\/$/, '')}/tengence/v1`;
   return {
     siteKey: SITE.siteKey,
     baseUrl: base.replace(/\/$/, ''),
@@ -72,6 +73,7 @@ async function pluginApi(endpoint, options = {}) {
     method,
     body,
     timeout,
+    siteKey,
     headers: {
       Accept: 'application/json',
       'X-Tengence-Site-Id': siteId,

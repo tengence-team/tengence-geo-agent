@@ -29,9 +29,13 @@ const { loadSite } = require('../site/config');
  */
 function wpTarget(siteKey) {
   const SITE = siteKey ? loadSite(siteKey) : loadSite();
-  const username = process.env.WP_USERNAME;
-  const password = process.env.WP_PASSWORD;
-  const wpUrl = process.env.WP_URL || '';
+  // Site-scoped first: a long-lived MCP process serves many sites, and loadSite()
+  // never overwrites already-set process.env values, so reading process.env here
+  // would silently keep credentials of whichever site was loaded first.
+  const env = SITE.env || {};
+  const username = env.WP_USERNAME;
+  const password = env.WP_PASSWORD;
+  const wpUrl = env.WP_URL || '';
 
   if (!username || !password) {
     throw new Error(
@@ -44,7 +48,7 @@ function wpTarget(siteKey) {
     );
   }
 
-  const wpApiUrl = process.env.WP_API_URL || `${wpUrl}/wp-json`;
+  const wpApiUrl = env.WP_API_URL || `${wpUrl}/wp-json`;
   return {
     siteKey: SITE.siteKey,
     wpUrl,

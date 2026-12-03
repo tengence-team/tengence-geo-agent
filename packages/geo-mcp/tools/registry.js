@@ -1038,14 +1038,14 @@ const tools = [
         const e = langReject(language);
         if (e) return fail(new Error(e));
       }
-      withSite(args);
+      const S = withSite(args);
       let parent = rest.parent;
       if (typeof parent === 'string') {
         const segments = parent.split('/').filter(Boolean);
         let parentId = 0;
         for (const segment of segments) {
           const found = await t.wpContent.findBySlug(segment, {
-            postType: post_type || 'tengence_doc', status: 'any', parent: parentId || undefined, lang: language,
+            postType: post_type || 'tengence_doc', status: 'any', parent: parentId || undefined, lang: language, siteKey: S.siteKey,
           });
           if (!found) return fail(new Error(`parent path not found: ${parent} (segment "${segment}")`));
           parentId = found.id;
@@ -1062,7 +1062,7 @@ const tools = [
         parent,
       };
       if (!payload.slug || !payload.title) return fail(new Error('content_publish requires slug and title'));
-      const result = await t.wpContent.publish(payload);
+      const result = await t.wpContent.publish(payload, { siteKey: S.siteKey });
       return ok(result);
     },
   },
@@ -1121,8 +1121,8 @@ const tools = [
       status: z.string().optional().describe('default any (drafts included)'),
     }).passthrough(),
     async run(args) {
-      withSite(args);
-      const { flat, tree } = await t.wpContent.tree({ postType: args.post_type || 'tengence_doc', status: args.status || 'any' });
+      const S = withSite(args);
+      const { flat, tree } = await t.wpContent.tree({ postType: args.post_type || 'tengence_doc', status: args.status || 'any', siteKey: S.siteKey });
       return ok({ total: flat.length, tree });
     },
   },
@@ -1138,11 +1138,11 @@ const tools = [
       status: z.string().optional().describe('default any'),
     }).passthrough(),
     async run(args) {
-      withSite(args);
-      const { flat } = await t.wpContent.tree({ postType: args.post_type || 'tengence_doc', status: args.status || 'any' });
+      const S = withSite(args);
+      const { flat } = await t.wpContent.tree({ postType: args.post_type || 'tengence_doc', status: args.status || 'any', siteKey: S.siteKey });
       const languageSet = new Set();
       if (args.language) {
-        const localized = await t.wp.plugin.listPostsByLanguage('', args.language, { postType: args.post_type || 'tengence_doc' }).catch(() => []);
+        const localized = await t.wp.plugin.listPostsByLanguage('', args.language, { postType: args.post_type || 'tengence_doc', siteKey: S.siteKey }).catch(() => []);
         localized.forEach((p) => languageSet.add(p.id));
       }
       const items = flat
@@ -1164,8 +1164,8 @@ const tools = [
       force: z.boolean().optional().describe('default false (trash)'),
     }).passthrough(),
     async run(args) {
-      withSite(args);
-      const result = await t.wpContent.remove(args.id, { postType: args.post_type || 'tengence_doc', force: Boolean(args.force) });
+      const S = withSite(args);
+      const result = await t.wpContent.remove(args.id, { postType: args.post_type || 'tengence_doc', force: Boolean(args.force), siteKey: S.siteKey });
       return ok({ id: args.id, deleted: Boolean(args.force), previous_status: result && result.status });
     },
   },

@@ -26,6 +26,7 @@ const http = require('http');
 const https = require('https');
 const dns = require('dns');
 const { wpTarget } = require('./target');
+const { loadSite } = require('../site/config');
 
 /**
  * Origin-direct connection (bypass the CDN layer): when WP_ORIGIN_HOST is set
@@ -36,19 +37,25 @@ const { wpTarget } = require('./target');
  * TLS ClientHello while the origin answers normally.
  * Returns a promise of the origin IP (null when not configured or resolution fails).
  */
-let originIpPromise = null;
-function resolveOriginIp() {
-  if (!process.env.WP_ORIGIN_HOST) return Promise.resolve(null);
-  if (!originIpPromise) {
-    originIpPromise = dns.promises
-      .lookup(process.env.WP_ORIGIN_HOST, { family: 4 })
+const originIpCache = new Map(); // keyed by origin host: per-site, never cross-site
+function resolveOriginIp(siteKey) {
+  // Read the host from the site's own env. In a long-lived MCP process loadSite()
+  // does not overwrite already-set process.env, so process.env would pin the host
+  // of whichever site was loaded first onto every later site.
+  const env = (siteKey ? loadSite(siteKey) : loadSite()).env || {};
+  const host = env.WP_ORIGIN_HOST || ''; // no process.env fallback: it belongs to another site
+  if (!host) return Promise.resolve(null);
+  if (!originIpCache.has(host)) {
+    const p = dns.promises
+      .lookup(host, { family: 4 })
       .then((r) => r.address)
       .catch(() => {
-        originIpPromise = null; // allow a retry on the next request
+        originIpCache.delete(host); // allow a retry on the next request
         return null;
       });
+    originIpCache.set(host, p);
   }
-  return originIpPromise;
+  return originIpCache.get(host);
 }
 
 /**
@@ -71,7 +78,7 @@ function request(url, options = {}) {
     siteKey,
   } = options;
 
-  return resolveOriginIp().then((originIp) => new Promise((resolve, reject) => {
+  return resolveOriginIp(siteKey).then((originIp) => new Promise((resolve, reject) => {
     let target;
     try {
       target = new URL(url);
