@@ -15,8 +15,8 @@ permissions:
 jobs:
   trigger-deploy:
     name: Trigger Deployment
-    # 自托管 runner（组织级）：规避 GitHub 托管 runner 计费，触发稳定
-    runs-on: [self-hosted, staging]
+    # 轻量 dispatch：仅调用 GitHub API 转发事件，跑托管 runner（与本仓库 CI 一致）
+    runs-on: ubuntu-latest
     if: github.ref_type == 'branch'  # 只在分支推送时运行，tag 推送时跳过
 
     steps:

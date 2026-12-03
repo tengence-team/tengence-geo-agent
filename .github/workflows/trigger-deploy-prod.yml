@@ -12,7 +12,8 @@ env:
 jobs:
   trigger:
     name: Trigger tengence-deployment production
-    runs-on: [self-hosted, staging]
+    # 轻量 dispatch：仅调用 GitHub API 转发事件，跑托管 runner
+    runs-on: ubuntu-latest
 
     steps:
       # ============================================
