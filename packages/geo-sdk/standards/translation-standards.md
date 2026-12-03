@@ -59,13 +59,14 @@ identity pass-through. The plugin taxonomy matches internal codes directly.
 - Every outbound citation URL and every image URL stays **identical**.
   `featured_image` is copied from the source article unchanged (the three languages
   share one featured image).
-- **Internal article links** (`tengence.com/blog/article/<slug>/`): the **slug stays
+- **Internal links** (article `tengence.com/blog/article/<slug>/`, channel list
+  pages and CTA page links such as `/contact/`, `/blog/`): the **path stays
   identical**, but the **language segment is rewritten to the target language
   prefix** — zh-hans→`/zh-hans/`, en→`/en/`, zh-hant→`/zh-hant/`. A translation's
   internal links must carry the *target* language prefix (same-language internal
   linking — never keep the source language's prefix, never a bare link, never hop
-  between languages). T2 compares links with the language segment normalized, so
-  prefix rewrites are expected, not drift; T10 enforces the target prefix.
+  between languages). T2 compares internal links with the language segment stripped,
+  so prefix rewrites are expected, not drift; T10 enforces the target prefix.
 - No new cases, claims, or conclusions; no deleted ones. No "improving" the source.
 
 ### 3.2 Structure — preserve the GEO skeleton
@@ -235,7 +236,7 @@ identity pass-through. The plugin taxonomy matches internal codes directly.
 | ID | Check | Rule (summary) |
 |---|---|---|
 | T1 | Structure | H1 ×1; Summary / Key Takeaways / FAQ / Data Sources / Related Reading / Get Started present per source; headings use §9 forms; H2 numbering continuous |
-| T2 | Link fidelity | Outbound citation URL set identical to source; internal-link URL set identical **after normalizing the language segment** (zh-hans/zh-hant/en prefixes are stripped, so a language-prefix rewrite in the target is expected, not drift) |
+| T2 | Link fidelity | Outbound citation URL set identical to source (verbatim, encoding and case preserved); internal-link URL set identical **after normalizing the language segment** — all tengence.com links (article, channel, CTA page) strip the zh-hans/zh-hant/en prefix before comparison, so a target-prefix rewrite is expected, not drift |
 | T3 | Image fidelity | Image URL set identical (incl. `featured_image`); alt may be translated but non-empty |
 | T4 | Number fidelity | Numeric set (years/percent/versions/amounts) matches source modulo thousand-separator/decimal format |
 | T5 | No residue | en: no CJK outside whitelist (brand/proper nouns), no Chinese punctuation; zh-hant: no simplified terms (§7) and no simplified glyphs; both: no Markdown residue |

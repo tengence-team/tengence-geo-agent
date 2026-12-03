@@ -336,6 +336,19 @@ test('T2: language-prefixed internal links are the same target (normalized)', ()
   assert.ok(!r.errors.some((e) => e.id === 'T2'));
 });
 
+test('T2: channel/CTA internal links normalize the language prefix too', () => {
+  // Non-article on-site links (contact, channel list) follow the same rule as
+  // article links: the prefix switches to the target language, path must match.
+  const src = SOURCE_MD +
+    '\n\n- <a href="https://www.tengence.com/zh-hans/contact/">咨询方案</a>\n' +
+    '- <a href="https://www.tengence.com/zh-hans/blog/">行业洞察</a>\n';
+  const tgt = EN_MD +
+    '\n\n- <a href="https://www.tengence.com/en/contact/">Contact us</a>\n' +
+    '- <a href="https://www.tengence.com/en/blog/">Blog</a>\n';
+  const r = checkTranslation({ sourceMd: src, targetMd: tgt, targetLang: 'en' });
+  assert.ok(!r.errors.some((e) => e.id === 'T2'), JSON.stringify(r.errors, null, 2));
+});
+
 test('T2: normalized comparison still catches a genuinely dropped link', () => {
   const bad = LINKED_EN.replace('](https://www.tengence.com/en/blog/article/dual-engine-strategy/)', ']()');
   const r = checkTranslation({ sourceMd: LINKED_SRC, targetMd: bad, targetLang: 'en' });

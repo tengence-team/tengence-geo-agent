@@ -375,13 +375,14 @@ function checkTranslation({ sourceMd, targetMd, targetLang, sourceLang = 'zh-han
   if (t1.length) errors.push(...t1.map((message) => ({ id: 'T1', message })));
 
   // ---- T2 link fidelity ----------------------------------------------------
-  // 2026-10-06: internal article links are normalized (language segment stripped)
-  // before comparison — zh-hans source now links /zh-hans/..., en target links /en/...,
-  // which are the SAME target and must not be reported as drift. Non-article links
-  // pass through unchanged.
+  // Internal tengence links are normalized (language segment stripped) before
+  // comparison — zh-hans source links /zh-hans/..., en target links /en/...,
+  // which are the SAME target and must not be reported as drift. This covers
+  // article links, channel list pages and CTA page links alike; external
+  // source links pass through unchanged and must match verbatim.
   const srcLinks = extractHrefs(sourceClean);
   const tgtLinks = extractHrefs(targetClean);
-  const norm = (u) => md.normalizeArticleUrlForCompare(u);
+  const norm = (u) => md.normalizeInternalUrlForCompare(u);
   const srcNorm = new Set([...srcLinks].map(norm));
   const tgtNorm = new Set([...tgtLinks].map(norm));
   const t2 = [];

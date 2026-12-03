@@ -4,12 +4,14 @@
   "description": "GEO content engine MCP server: 77 tools plus 5 prompt templates and geo://standard|site|glossary resources across content, publishing, search-inclusion, AI-monitoring and multilingual term-name (category/tag/author) domains; stdio + Streamable HTTP transports, Bearer-token auth (the MCP bridge layer of @tengence/geo-sdk)",
   "bin": {
     "tengence-geo-mcp": "bin/geo-mcp.js",
-    "tengence-geo-mcp-http": "bin/geo-mcp-http.js"
+    "tengence-geo-mcp-http": "bin/geo-mcp-http.js",
+    "tengence-geo-write-loop": "bin/geo-write-loop.js"
   },
   "files": [
     "bin/",
     "server.js",
     "tools/",
+    "agent/",
     "README.md"
   ],
   "engines": {
@@ -41,6 +43,7 @@
     "@modelcontextprotocol/client": "^2.3.1",
     "@modelcontextprotocol/node": "^2.1.1",
     "@modelcontextprotocol/server": "^2.3.1",
+    "@openai/agents": "^0.22.0",
     "@tengence/geo-cli": "0.1.1",
     "@tengence/geo-sdk": "0.1.1",
     "zod": "^3.25 || ^4.0"

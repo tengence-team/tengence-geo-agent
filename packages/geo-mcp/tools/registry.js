@@ -539,32 +539,54 @@ const tools = [
     title: '入库文章',
     annotations: { openWorldHint: false },
     structured: true,
-    description: 'Content ingest (single entry): body md + research brief → articles table (CLI canonical orchestration)',
+    description: 'Content ingest (single entry): body md + research brief → articles table (CLI canonical orchestration). Pass either `md_path` (existing file) or `body` (Markdown text, written to the inbox file first); `body` takes priority when both are given.',
     inputSchema: z.object({
       slug: z.string().describe('article slug'),
-      md_path: z.string().describe('absolute path to the body Markdown file'),
+      md_path: z.string().optional().describe('absolute path to the body Markdown file'),
+      body: z.string().optional().describe('Markdown body text; when provided it is written to <site>/data/inbox/<lang>/<slug>.md before ingest, taking priority over md_path'),
       research_path: z.string().optional().describe('absolute path to the research brief (required by the publish gate)'),
       site: siteField,
       lang: z.string().optional().describe('language (defaults to the site default)'),
     }),
     async run(args) {
-      if (!args.slug || !args.md_path) {
-        return fail(new Error('article_ingest requires slug + md_path'));
+      if (!args.slug) {
+        return fail(new Error('article_ingest requires slug'));
+      }
+      if (!args.md_path && (args.body == null || String(args.body).trim() === '')) {
+        return fail(new Error('article_ingest requires md_path or body'));
       }
       if (args.lang) {
         const e = langReject(args.lang);
         if (e) return fail(new Error(e));
         args.lang = langNorm(args.lang);
       }
-      const cliArgs = [args.slug, args.md_path, '--site', cliSite(args)];
-      if (args.lang) cliArgs.push('--lang', args.lang);
-      if (args.research_path) cliArgs.push('--research', args.research_path);
-      const r = runCli('article-ingest', cliArgs);
-      return okStructured({
-        ok: r.code === 0,
-        exit_code: r.code,
-        output: r.stdout || r.stderr,
-      });
+      const lang = args.lang || 'zh-hans';
+      let mdPath = args.md_path;
+      let bodyWritten = false;
+      try {
+        if (args.body != null && String(args.body).trim() !== '') {
+          const path = require('path');
+          const S = withSite(args);
+          const inboxDir = path.join(S.siteDir, 'data/inbox', lang);
+          fs.mkdirSync(inboxDir, { recursive: true });
+          mdPath = path.join(inboxDir, `${args.slug}.md`);
+          fs.writeFileSync(mdPath, String(args.body), 'utf8');
+          bodyWritten = true;
+        }
+        const cliArgs = [args.slug, mdPath, '--site', cliSite(args)];
+        if (args.lang) cliArgs.push('--lang', args.lang);
+        if (args.research_path) cliArgs.push('--research', args.research_path);
+        const r = runCli('article-ingest', cliArgs);
+        return okStructured({
+          ok: r.code === 0,
+          exit_code: r.code,
+          output: r.stdout || r.stderr,
+          md_path: mdPath,
+          body_written: bodyWritten,
+        });
+      } catch (e) {
+        return fail(e);
+      }
     },
   },
   {

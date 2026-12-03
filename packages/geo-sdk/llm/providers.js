@@ -19,30 +19,61 @@ const PROVIDERS = {
     key: 'deepseek',
     label: 'DeepSeek',
     envKey: 'DEEPSEEK_API_KEY',
-    baseUrl: 'https://api.deepseek.com',
-    model: 'deepseek-chat',
+    baseUrl: 'https://api.deepseek.com/v1',
+    // Endpoint model allowlist for this key: deepseek-flash, deepseek-v4-pro.
+    // (deepseek-v4.1-flash is rejected 400; deepseek-chat is not listed.)
+    model: 'deepseek-flash',
+    // Flash defaults to thinking-on at high effort; reasoning tokens count against
+    // max_tokens and a tool-heavy turn truncates mid-thought (length, empty msg).
+    // Force non-thinking mode, same slot as the Moonshot `thinking` flag.
+    temperature: 0.2,
     intervalMs: 1200,
-    maxTokens: 768,
+    // The whole draft body rides inside the tool-call arguments JSON; a 4096 cap
+    // truncates mid-string (unterminated JSON → parse failure → retries). 8192
+    // leaves room for a ~3k-char Chinese article plus front matter and escaping.
+    maxTokens: 8192,
+    timeoutMs: 300000,
+    providerData: { thinking: { type: 'disabled' } },
   },
   kimi: {
     key: 'kimi',
     label: 'Kimi (Moonshot)',
     envKey: 'MOONSHOT_API_KEY',
     baseUrl: 'https://api.moonshot.cn/v1',
-    model: 'kimi-k2.6',
-    // the kimi-k2 family forces temperature=1 (other values get 400)
-    temperature: 1,
+    model: 'kimi-k3.1-pro',
+    // k3.1-pro runs in two modes: thinking-on allows temperature=1; thinking-off
+    // (thinking.type=disabled) allows only 0.6. Thinking tokens would exhaust
+    // the budget on tool-heavy turns, so force thinking-off with 0.6.
+    temperature: 0.6,
     intervalMs: 1200,
-    maxTokens: 768,
+    maxTokens: 4096,
+    timeoutMs: 300000,
+    providerData: { thinking: { type: 'disabled' } },
   },
   qwen: {
     key: 'qwen',
     label: 'Qwen (Tongyi Qianwen)',
     envKey: 'DASHSCOPE_API_KEY',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    model: 'qwen-plus',
+    // qwen4-max is a reasoning model: by default its thinking stream consumes the
+    // token budget and a tool-heavy turn truncates mid-thought (finish_reason=length,
+    // empty message). Disable thinking via the compatible-mode flag below; widen
+    // the timeout for its first-token latency.
+    model: 'qwen4-max',
     intervalMs: 1200,
-    maxTokens: 768,
+    maxTokens: 4096,
+    timeoutMs: 120000,
+    providerData: { enable_thinking: false },
+  },
+  zhipu: {
+    key: 'zhipu',
+    label: 'Zhipu (GLM)',
+    envKey: 'ZHIPU_API_KEY',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    // Free-tier fallback (registered only; not enabled until ZHIPU_API_KEY is set).
+    model: 'glm-4.7-flash',
+    intervalMs: 1200,
+    maxTokens: 2048,
   },
   doubao: {
     key: 'doubao',

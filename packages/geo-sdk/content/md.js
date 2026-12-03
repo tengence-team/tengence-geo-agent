@@ -773,6 +773,18 @@ function normalizeArticleUrlForCompare(u) {
 }
 
 /**
+ * 归一化用于译文比对的站内链接：剥离任意 tengence.com 站内路径的语言段
+ * （zh-hans|zh-hant|en），跨语言指向同一页面视为同一目标。覆盖文章链接、
+ * 频道列表页与 CTA 页面链接；非站内链接（外部源站等）原样返回。
+ */
+function normalizeInternalUrlForCompare(u) {
+  return String(u || '').replace(
+    /^((?:https?:)?\/\/(?:www\.)?tengence\.com)\/(?:zh-hans|zh-hant|en)\//,
+    '$1/'
+  );
+}
+
+/**
  * 站内绝对链接（语言段可缺省）：group1 = 语言段，group2 = 域名之后的路径。
  * 用于"内链语言必须与文章语言一致"的 SSOT 判定（文章内链 + 其它站内页面）。
  */
@@ -1664,6 +1676,7 @@ module.exports = {
   normalizeCtaBlock,
   extractUrls,
   normalizeArticleUrlForCompare,
+  normalizeInternalUrlForCompare,
   articlePrefixIssues,
   malformedLinkSyntax,
   bodyLanguageIssue,

@@ -44,3 +44,6 @@ npm-debug.log*
 # Local test-run artifacts (auto-initialized by diagnose tests)
 examples/127_0_0_1/
 *.tgz
+
+# Local in-process agent loop sandbox (isolated site + its data; never committed)
+dev/local-loop/

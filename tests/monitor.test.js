@@ -200,8 +200,8 @@ test('score: listed + competitor link only + top 3 (ours) = 63 (30+5+15+10+3)', 
 // providers / modelOf
 // ---------------------------------------------------------------------------
 
-test('providers: all four registered with complete fields', () => {
-  assert.deepEqual(PROVIDER_KEYS.sort(), ['deepseek', 'doubao', 'kimi', 'qwen']);
+test('providers: all registered with complete fields', () => {
+  assert.deepEqual(PROVIDER_KEYS.sort(), ['deepseek', 'doubao', 'kimi', 'qwen', 'zhipu']);
   for (const key of PROVIDER_KEYS) {
     assert.ok(PROVIDERS[key].envKey, `${key} missing envKey`);
     assert.ok(PROVIDERS[key].baseUrl, `${key} missing baseUrl`);
@@ -211,7 +211,7 @@ test('providers: all four registered with complete fields', () => {
 test('resolveEnabled: skips without a key, Doubao skipped without an access point, all enabled when complete', () => {
   const none = resolveEnabled({});
   assert.equal(none.enabled.length, 0);
-  assert.equal(none.skipped.length, 4);
+  assert.equal(none.skipped.length, 5);
 
   const partial = resolveEnabled({ DEEPSEEK_API_KEY: 'sk-x', ARK_API_KEY: 'ark-x' });
   assert.deepEqual(partial.enabled.map((p) => p.key), ['deepseek']);
@@ -223,7 +223,7 @@ test('resolveEnabled: skips without a key, Doubao skipped without an access poin
   const all = resolveEnabled(allEnv);
   assert.equal(all.enabled.length, 4);
   assert.equal(modelOf(PROVIDERS.doubao, allEnv), 'ep-1');
-  assert.equal(modelOf(PROVIDERS.deepseek, allEnv), 'deepseek-chat');
+  assert.equal(modelOf(PROVIDERS.deepseek, allEnv), 'deepseek-flash');
 });
 
 // ---------------------------------------------------------------------------
