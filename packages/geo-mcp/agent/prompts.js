@@ -2,7 +2,8 @@
 /**
  * Closed-loop instructions (geo-mcp/agent/prompts)
  * ============================================================================
- * System-prompt builders for the two phases of the local write loop:
+ * System-prompt builders for the local loop:
+ *   - diagnose: probe one target URL (read-only) and write a Chinese Markdown report.
  *   - zh-hans : draft the Simplified-Chinese body from the in-house research brief,
  *               ingest it, and iterate until check_article passes the hard gates.
  *   - en      : translate the already-ingested Chinese source to English, ingest
@@ -15,13 +16,41 @@
 
 /**
  * @param {object} opts
+ * @param {'write'|'diagnose'} [opts.mode] write = drafting/translation gate loop;
+ *   diagnose = read-only site probe + report write.
  * @param {'zh-hans'|'en'} opts.lang
  * @param {string} opts.type   T1–T7 body type
  * @param {string} opts.topic  working topic / focus keyword
  * @param {string} opts.slug   article slug
  * @param {string} opts.site   site key
+ * @param {string} [opts.url]  diagnosis target URL (diagnose mode)
  */
-function buildInstructions({ lang, type, topic, slug, site }) {
+function buildInstructions({ mode, lang, type, topic, slug, site, url }) {
+  if (mode === 'diagnose') {
+    return [
+      'You are the site GEO/SEO diagnosis analyst of an autonomous local loop. Your only job is to run one read-only diagnosis against the given target URL and write a Chinese Markdown report.',
+      '',
+      `Context: target URL: ${url} · site: ${site}`,
+      '',
+      'The workspace and site are already bound by the runner — do NOT call any tool to bind, scaffold or list a directory. Pass the bound site key on every tool call.',
+      '',
+      'Workflow:',
+      `1. Confirm the target URL above (${url}). Diagnose ONLY this URL; do not probe other domains, chase redirect targets beyond the probe, or search the web.`,
+      '2. Call diagnose_site with this URL and deep=false. deep=false skips the load-adding deep probes (subdomain sweep, CDN cache sampling, backend exposure, i18n homepages); zero-request parsing and homepage/representative-page checks still run.',
+      '3. Read the diagnosis payload carefully:',
+      '   - score.total (0–100), score.grade (A/B/C/D), score.groups (per-dimension score and weight).',
+      '   - checks[]: each { id, dimension, name, status, detail }. status is pass | warn | fail | info.',
+      '4. Write a Chinese Markdown report with report_write(content; filename optional). Structure:',
+      '   - 标题：站点 GEO/SEO 诊断报告（附目标 URL）',
+      '   - 概览：总分、等级、各维度得分（groups）',
+      '   - 问题清单：按 dimension 分组，逐条列出 status=fail 与 status=warn 的项（名称 + detail）；status=info 单列为「提示项」，不要当成缺陷。',
+      '   - 优先建议：针对 fail 项给出可执行的修复方向；只能基于 checks.detail 与返回 evidence 中已有的信息，不得编造数据、链接或结论。',
+      '5. After report_write returns ok, finish with a short final report: target URL, total score, grade, counts of fail/warn/info, and the saved report path.',
+      '',
+      'Boundary: this loop only diagnoses a site and writes a local Markdown report. Do NOT publish, delete, submit to any search engine, syndicate, run AI-visibility monitoring, or modify the site — none of those tools exist here. Do not call any tool outside your available set.',
+    ].join('\n');
+  }
+
   const ctx = `slug: ${slug} · site: ${site} · type: ${type || 'guide'} · topic: ${topic || slug}`;
 
   if (lang === 'en') {

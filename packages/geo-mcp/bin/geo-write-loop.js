@@ -8,9 +8,14 @@
  * no publish / search submission / web search.
  *
  * Usage:
+ *   # write loop: draft → ingest → gate-check (zh-hans,en)
  *   node packages/geo-mcp/bin/geo-write-loop.js \
  *     --slug ai-search-industry-report --topic "AI 搜索行业报告" --type industry \
- *     --lang zh-hans,en --site local_loop --provider qwen --max-turns 10
+ *     --lang zh-hans,en --site local_loop --provider deepseek --max-turns 10
+ *
+ *   # diagnose loop: one read-only probe + Chinese Markdown report
+ *   node packages/geo-mcp/bin/geo-write-loop.js \
+ *     --mode diagnose --url https://site.example.com/ --site local_loop --provider deepseek
  *
  * Env (isolated by default, never touches the historical ~/.tengence/geo-mcp DB):
  *   TENGENCE_GEO_HOME  internal SQLite/state/logs root (default ~/.tengence/geo-loop-local)
@@ -18,7 +23,7 @@
  *   DB_DRIVER=sqlite
  *
  * Provider key is read from the site .env (loaded via loadSite), e.g.
- * DASHSCOPE_API_KEY for the default qwen provider.
+ * DEEPSEEK_API_KEY for the default deepseek provider.
  * ============================================================================
  */
 
@@ -55,12 +60,19 @@ const slug = opt.slug || 'ai-search-industry-report';
 const topic = opt.topic || slug;
 const type = opt.type || 'industry';
 const site = opt.site || 'local_loop';
-const provider = opt.provider || 'qwen';
+const provider = opt.provider || 'deepseek';
+const mode = opt.mode || 'write';
+const url = opt.url || '';
 const maxTurns = parseInt(opt['max-turns'] || '10', 10);
 const langs = String(opt.lang || 'zh-hans,en')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
+
+if (mode === 'diagnose' && !url) {
+  console.error('[geo-write-loop] --mode diagnose requires --url <target site url>');
+  process.exit(2);
+}
 
 // ---- isolated runtime environment (before SDK require) ----
 const repoRoot = path.resolve(__dirname, '../../../');
@@ -111,6 +123,43 @@ function historyFinalText(items) {
   return '';
 }
 
+/** Parse the diagnose_site result out of history for the loop summary JSON. */
+function extractDiagnosis(items) {
+  for (const it of items || []) {
+    if (!it || it.type !== 'function_call_result' || it.name !== 'diagnose_site') continue;
+    const raw =
+      typeof it.output === 'string' ? it.output : it.output && it.output.text;
+    if (typeof raw !== 'string') continue;
+    let payload;
+    try {
+      payload = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    // Tolerate a wrapped MCP envelope.
+    if (payload && Array.isArray(payload.content) && payload.content[0] && payload.content[0].text) {
+      try {
+        payload = JSON.parse(payload.content[0].text);
+      } catch {
+        /* keep envelope */
+      }
+    }
+    const score = payload && payload.score;
+    const checks = Array.isArray(payload && payload.checks) ? payload.checks : [];
+    const count = (s) => checks.filter((c) => c && c.status === s).length;
+    return {
+      score: score ? { total: score.total, grade: score.grade } : null,
+      issues: {
+        fail: count('fail'),
+        warn: count('warn'),
+        info: count('info'),
+        total: checks.length,
+      },
+    };
+  }
+  return { score: null, issues: null };
+}
+
 /** Run one language pass; capture max-turns / errors so partial progress is retained. */
 async function runOne(agent, input) {
   try {
@@ -138,56 +187,115 @@ async function runOne(agent, input) {
 }
 
 async function main() {
-  // Load the site (auto-bootstrap if absent) and inject its .env into process.env,
-  // so the provider key (DASHSCOPE_API_KEY / ZHIPU_API_KEY / …) resolves below.
-  const S = sdk.site.loadSite(site, { autoInit: true, domain: site });
+  // Provider keys live in the credential site's .env; load it first so a freshly
+  // bootstrapped diagnose site skeleton does not lose the model key. Existing
+  // process.env vars win, so this never overrides an already-exported key.
+  try {
+    sdk.site.loadSite(site, { autoInit: false });
+  } catch {
+    // credential site not bootstrapped yet; rely on ambient process.env
+  }
+
+  // Resolve the bound site. Diagnose mode binds the site derived from the target
+  // URL; write mode uses the --site key (local_loop by default).
+  let boundSite = site;
+  let boundDomain = site;
+  if (mode === 'diagnose') {
+    const parsed = sdk.site.siteKeyFromUrl(url);
+    boundSite = parsed.key;
+    boundDomain = parsed.domain;
+  }
+  const S = sdk.site.loadSite(boundSite, { autoInit: true, domain: boundDomain });
   process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
 
   const modelConfig = resolveModelConfig(provider);
   const { modelName, modelSettings } = setupModelProvider(modelConfig);
-  const tools = buildFunctionTools();
+  const tools = buildFunctionTools(mode);
 
-  console.log(`[geo-write-loop] site=${S.siteKey} provider=${modelConfig.label} model=${modelName} tools=${tools.length} maxTurns=${maxTurns}`);
+  console.log(
+    `[geo-write-loop] mode=${mode} site=${S.siteKey} provider=${modelConfig.label} ` +
+      `model=${modelName} tools=${tools.length} maxTurns=${maxTurns}${mode === 'diagnose' ? ` url=${url}` : ''}`,
+  );
 
   const reports = [];
   let fatal = false;
 
-  for (const lang of langs) {
-    const instructions = buildInstructions({ lang, type, topic, slug, site });
-    const agent = createAgent({ instructions, tools, modelName, modelSettings });
+  if (mode === 'diagnose') {
+    const instructions = buildInstructions({ mode, url, site: S.siteKey });
+    const agent = createAgent({
+      instructions,
+      tools,
+      modelName,
+      modelSettings,
+      name: 'geo-diagnose-loop',
+    });
     const input =
-      `Produce the article "${topic}" (slug: ${slug}, type: ${type}) for language ${lang}. ` +
+      `Diagnose the site at ${url} and write the report. Pass site="${S.siteKey}" on every tool call. ` +
       'Follow your instructions and use only the mounted tools.';
 
-    console.log(`\n=== run [${lang}] ===`);
+    console.log(`\n=== run [diagnose] ${url} ===`);
     const out = await runOne(agent, input);
     const toolCalls = countToolCalls(out.items);
     const toolSequence = toolCallNames(out.items);
+    const diag = extractDiagnosis(out.items);
     reports.push({
-      lang,
-      slug,
+      mode,
+      url,
+      site: S.siteKey,
       model: modelName,
       status: out.status,
       toolCalls,
       toolSequence,
+      score: diag.score,
+      issues: diag.issues,
       finalOutput: out.finalOutput,
       ...(out.error ? { error: out.error } : {}),
     });
 
-    console.log(`--- [${lang}] status=${out.status} tool_calls=${toolCalls} seq=[${toolSequence.join(' → ')}] ---`);
+    console.log(`--- [diagnose] status=${out.status} tool_calls=${toolCalls} seq=[${toolSequence.join(' → ')}] ---`);
     if (out.finalOutput) console.log(out.finalOutput.slice(0, 2000));
-    if (out.error) console.error(`[${lang}] ${out.error}`);
+    if (out.error) console.error(`[diagnose] ${out.error}`);
     if (out.status === 'error') fatal = true;
+  } else {
+    for (const lang of langs) {
+      const instructions = buildInstructions({ mode: 'write', lang, type, topic, slug, site: S.siteKey });
+      const agent = createAgent({ instructions, tools, modelName, modelSettings });
+      const input =
+        `Produce the article "${topic}" (slug: ${slug}, type: ${type}) for language ${lang}. ` +
+        'Follow your instructions and use only the mounted tools.';
+
+      console.log(`\n=== run [${lang}] ===`);
+      const out = await runOne(agent, input);
+      const toolCalls = countToolCalls(out.items);
+      const toolSequence = toolCallNames(out.items);
+      reports.push({
+        mode: 'write',
+        lang,
+        slug,
+        model: modelName,
+        status: out.status,
+        toolCalls,
+        toolSequence,
+        finalOutput: out.finalOutput,
+        ...(out.error ? { error: out.error } : {}),
+      });
+
+      console.log(`--- [${lang}] status=${out.status} tool_calls=${toolCalls} seq=[${toolSequence.join(' → ')}] ---`);
+      if (out.finalOutput) console.log(out.finalOutput.slice(0, 2000));
+      if (out.error) console.error(`[${lang}] ${out.error}`);
+      if (out.status === 'error') fatal = true;
+    }
   }
 
   const reportsDir = path.join(S.siteDir, 'data/reports');
   fs.mkdirSync(reportsDir, { recursive: true });
-  const reportFile = path.join(reportsDir, `${slug}.loop.json`);
-  fs.writeFileSync(
-    reportFile,
-    JSON.stringify({ slug, site: S.siteKey, provider, model: modelName, maxTurns, reports }, null, 2),
-    'utf8',
-  );
+  const reportBase = mode === 'diagnose' ? `${S.siteKey}.diagnose` : slug;
+  const reportFile = path.join(reportsDir, `${reportBase}.loop.json`);
+  const reportMeta =
+    mode === 'diagnose'
+      ? { mode, url, site: S.siteKey, provider, model: modelName, maxTurns, reports }
+      : { mode, slug, site: S.siteKey, provider, model: modelName, maxTurns, reports };
+  fs.writeFileSync(reportFile, JSON.stringify(reportMeta, null, 2), 'utf8');
   console.log(`\n[geo-write-loop] report -> ${reportFile}`);
   process.exit(fatal ? 1 : 0);
 }

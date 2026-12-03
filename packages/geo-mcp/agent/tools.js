@@ -23,12 +23,12 @@ const sdk = require('@tengence/geo-sdk');
 const { tools: registryTools } = require('../tools/registry');
 
 /**
- * First-phase whitelist: workspace/site bootstrap, drafting/research, ingest,
- * and the two gate checks. Everything else (publish, trash, WP mutations,
+ * Write-loop whitelist: workspace/site bootstrap, drafting/research, ingest and
+ * the two gate checks. Everything else (publish, trash, WP mutations,
  * GSC/IndexNow/Baidu/Bing submission, channel syndication, web search) is
  * deliberately excluded.
  */
-const ALLOWED_TOOLS = [
+const WRITE_TOOLS = [
   // site status (read-only; the workspace/site are already bound by the runner)
   'site_status',
   // drafting & research
@@ -41,6 +41,16 @@ const ALLOWED_TOOLS = [
   'check_article',
   'check_translation',
 ];
+
+/**
+ * Diagnose-loop whitelist: one read-only site probe plus a local Markdown report
+ * write. No drafting, ingest, publish, deletion, search submission or
+ * syndication; AI-visibility monitoring is not mounted here either.
+ */
+const DIAGNOSE_TOOLS = ['diagnose_site', 'report_write'];
+
+/** Backward-compat alias: the original write-loop whitelist. */
+const ALLOWED_TOOLS = WRITE_TOOLS;
 
 /**
  * Local read-only tool: read the in-house research brief already staged in the
@@ -124,13 +134,15 @@ function extractText(result) {
 }
 
 /**
- * Build the whitelisted function tools for the agent: registry tools wrapped per
- * the whitelist, plus the local read-only research-brief reader.
+ * Build the function tools for the agent, scoped to the loop mode.
+ * @param {'write'|'diagnose'} [mode] write = drafting/ingest/gate loop;
+ *   diagnose = read-only site probe + report write.
  * @returns {import('@openai/agents').FunctionTool[]}
  */
-function buildFunctionTools() {
+function buildFunctionTools(mode = 'write') {
+  const allowed = mode === 'diagnose' ? DIAGNOSE_TOOLS : WRITE_TOOLS;
   const byName = new Map(registryTools.map((t) => [t.name, t]));
-  const wrapped = ALLOWED_TOOLS.map((name) => {
+  const wrapped = allowed.map((name) => {
     const def = byName.get(name);
     if (!def) throw new Error(`allowed tool not found in registry: ${name}`);
     return tool({
@@ -161,7 +173,10 @@ function buildFunctionTools() {
       },
     });
   });
-  return [...wrapped, buildLocalResearchTool(), buildLocalBodyTool()];
+  // Local inbox readers only exist for the write loop; the diagnose loop has
+  // no staged draft or brief to read.
+  const locals = mode === 'diagnose' ? [] : [buildLocalResearchTool(), buildLocalBodyTool()];
+  return [...wrapped, ...locals];
 }
 
-module.exports = { ALLOWED_TOOLS, buildFunctionTools, extractText };
+module.exports = { ALLOWED_TOOLS, WRITE_TOOLS, DIAGNOSE_TOOLS, buildFunctionTools, extractText };
