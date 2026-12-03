@@ -73,3 +73,24 @@ test('assembleTools: write mode mounts local readers; diagnose does not', () => 
   assert.ok(!diagNames.includes('research_brief_read'));
   assert.ok(!diagNames.includes('article_body_read'));
 });
+
+test('tool onProgress: stage callback carries tool name and phase through to the hook', async () => {
+  const phases = [];
+  const def = {
+    name: 'diagnose_site',
+    description: 'probe',
+    inputSchema: {},
+    async run(args, ctx) {
+      ctx.onProgress({ step: 1, total: 8, stage: '抓取首页', detail: 'ok', percent: 13 });
+      return { content: [{ type: 'text', text: '{}' }] };
+    },
+  };
+  await o.executeTool(def, { url: 'https://x/' }, { onProgress: (p) => phases.push(p) });
+
+  assert.equal(phases.length, 1);
+  assert.equal(phases[0].tool, 'diagnose_site');
+  assert.equal(phases[0].step, 1);
+  assert.equal(phases[0].total, 8);
+  assert.equal(phases[0].stage, '抓取首页');
+  assert.equal(phases[0].percent, 13);
+});

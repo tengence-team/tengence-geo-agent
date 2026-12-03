@@ -109,33 +109,58 @@ function extractText(result) {
 }
 
 /**
+ * Build the ctx.onProgress callback handed to a registry def.
+ * @param {{name:string}} def
+ * @param {object} hooks
+ */
+function buildOnProgress(def, hooks) {
+  return (phase) => {
+    if (typeof hooks.onProgress === 'function') {
+      hooks.onProgress({ tool: def.name, ...phase });
+    }
+  };
+}
+
+/**
+ * Pure execution of one registry def (no SDK wrapping), so the progress
+ * contract can be unit-tested without going through the agents SDK invoke path.
+ * @param {{name:string,run:Function}} def
+ * @param {object} args
+ * @param {object} [hooks]
+ */
+async function executeTool(def, args, hooks = {}) {
+  const onProgress = buildOnProgress(def, hooks);
+  const argKeys = Object.keys(args || {}).join(',');
+  console.log(`[tool] ${def.name}(${argKeys})`);
+  try {
+    const result = await def.run(args || {}, { onProgress });
+    let text = extractText(result);
+    // Nudge the loop onto the mandatory gate step after a successful ingest.
+    if (def.name === 'article_ingest' && !result.isError) {
+      text +=
+        '\n[next_action] Call check_article(slug' +
+        (args.lang ? `, lang="${args.lang}"` : '') +
+        ') now to verify the hard gates; do not finish or re-ingest until that gate report returns.';
+    }
+    return text;
+  } catch (e) {
+    console.error(`[orchestrator:tool:${def.name}]`, e && e.stack ? e.stack : e);
+    throw e;
+  }
+}
+
+/**
  * Wrap one registry-style def as an @openai/agents function tool.
  * @param {{name:string,description:string,inputSchema:object,run:Function}} def
+ * @param {object} [hooks]
+ * @param {(phase:object)=>void} [hooks.onProgress] forwarded to def.run as ctx.onProgress
  */
-function wrapTool(def) {
+function wrapTool(def, hooks = {}) {
   return tool({
     name: def.name,
     description: def.description,
     parameters: def.inputSchema,
-    execute: async (args) => {
-      const argKeys = Object.keys(args || {}).join(',');
-      console.log(`[tool] ${def.name}(${argKeys})`);
-      try {
-        const result = await def.run(args || {});
-        let text = extractText(result);
-        // Nudge the loop onto the mandatory gate step after a successful ingest.
-        if (def.name === 'article_ingest' && !result.isError) {
-          text +=
-            '\n[next_action] Call check_article(slug' +
-            (args.lang ? `, lang="${args.lang}"` : '') +
-            ') now to verify the hard gates; do not finish or re-ingest until that gate report returns.';
-        }
-        return text;
-      } catch (e) {
-        console.error(`[orchestrator:tool:${def.name}]`, e && e.stack ? e.stack : e);
-        throw e;
-      }
-    },
+    execute: (args) => executeTool(def, args, hooks),
   });
 }
 
@@ -144,9 +169,11 @@ function wrapTool(def) {
  * @param {Array<{name:string,description:string,inputSchema:object,run:Function}>} defs
  *   registry-style defs already filtered to the mode whitelist by the adapter.
  * @param {'write'|'diagnose'} [mode]
+ * @param {object} [hooks]
+ * @param {(phase:object)=>void} [hooks.onProgress] progress callback forwarded to tools
  */
-function assembleTools(defs = [], mode = 'write') {
-  const wrapped = defs.map(wrapTool);
+function assembleTools(defs = [], mode = 'write', hooks = {}) {
+  const wrapped = defs.map((def) => wrapTool(def, hooks));
   const locals = mode === 'diagnose' ? [] : [buildLocalResearchTool(), buildLocalBodyTool()];
   return [...wrapped, ...locals];
 }
@@ -156,6 +183,7 @@ module.exports = {
   DIAGNOSE_TOOLS,
   assembleTools,
   wrapTool,
+  executeTool,
   extractText,
   buildLocalResearchTool,
   buildLocalBodyTool,

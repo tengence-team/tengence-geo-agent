@@ -157,7 +157,11 @@ async function runLoop(opts) {
 
   const modelConfig = resolveModelConfig(provider);
   const { modelName, modelSettings } = setupModelProvider(modelConfig);
-  const tools = assembleTools(toolDefs, mode);
+  // Tool-internal phase callbacks (e.g. diagnosis stages) are forwarded to the
+  // event bus as PROGRESS events in real time, instead of waiting for the whole
+  // loop to finish and replaying history.
+  const reportProgress = (phase) => sink(events.EVENTS.PROGRESS, { taskId, ...phase });
+  const tools = assembleTools(toolDefs, mode, { onProgress: reportProgress });
 
   const instructions = mode === 'diagnose'
     ? buildInstructions({ mode, url: params.url, site: siteKey })

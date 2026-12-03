@@ -107,6 +107,7 @@ module.exports = {
   resolveCurrentAppId: task.resolveCurrentAppId,
   // assembly
   assembleTools: tools.assembleTools,
+  executeTool: tools.executeTool,
   buildInstructions: require('./prompts').buildInstructions,
   WRITE_TOOLS: tools.WRITE_TOOLS,
   DIAGNOSE_TOOLS: tools.DIAGNOSE_TOOLS,
