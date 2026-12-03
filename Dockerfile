@@ -14,8 +14,14 @@ ENV NODE_ENV=production
 COPY . .
 
 # 生产依赖安装（淘宝镜像源 + 缓存挂载加速；内部 workspace 包由 npm 链接到 node_modules/@tengence）
+# 预发构建沙箱网络偶发抖动：降低并发、加大超时与重试，避免单个 tgz 超时整包失败
 RUN --mount=type=cache,target=/root/.npm \
     npm config set registry https://registry.npmmirror.com && \
+    npm config set fetch-retries 5 && \
+    npm config set fetch-retry-mintimeout 20000 && \
+    npm config set fetch-retry-maxtimeout 120000 && \
+    npm config set fetch-timeout 120000 && \
+    npm config set maxsockets 3 && \
     npm ci --omit=dev --prefer-offline --no-audit --no-fund
 
 # 非 root 运行（与 tengence-mcp 一致）+ 状态目录
