@@ -56,7 +56,7 @@ function createHandler(deps) {
     const pathname = url.pathname;
 
     if (req.method === 'GET' && pathname === '/api/health') {
-      return sendJson(res, 200, { ok: true, service: 'tengence-geo-http', version: require('./package.json').version });
+      return sendJson(res, 200, { ok: true, status: 'UP', service: 'tengence-geo-http', version: require('./package.json').version });
     }
 
     if (req.method === 'POST' && pathname === '/api/agent/runs') {
