@@ -22,6 +22,7 @@
  */
 
 const { CHANNEL_TAXONOMY } = require('./sqlite-schema');
+const { normalizeAppId } = require('./app-id');
 
 const KINDS = ['category', 'tag'];
 
@@ -52,6 +53,7 @@ function assertKind(kind) {
  * @param {object} filters { platform, kind, limit }
  */
 async function list(conn, appId, filters = {}) {
+  appId = normalizeAppId(appId);
   if (filters.kind) assertKind(filters.kind);
   let sql = `SELECT * FROM ${CHANNEL_TAXONOMY} WHERE app_id = ? AND platform = ?`;
   const params = [appId, filters.platform || 'juejin'];
@@ -70,6 +72,7 @@ async function list(conn, appId, filters = {}) {
 
 /** Count rows for a platform (optionally one kind) — drives the "is the cache empty" check. */
 async function count(conn, appId, platform, kind) {
+  appId = normalizeAppId(appId);
   if (kind) assertKind(kind);
   let sql = `SELECT COUNT(*) AS c FROM ${CHANNEL_TAXONOMY} WHERE app_id = ? AND platform = ?`;
   const params = [appId, platform];
@@ -87,6 +90,7 @@ async function count(conn, appId, platform, kind) {
  * (a BINARY comparison against a NOCASE index degrades to a range scan).
  */
 async function findByName(conn, appId, platform, kind, name) {
+  appId = normalizeAppId(appId);
   assertKind(kind);
   const [rows] = await conn.query(
     `SELECT * FROM ${CHANNEL_TAXONOMY}
@@ -99,6 +103,7 @@ async function findByName(conn, appId, platform, kind, name) {
 
 /** Direct lookup by the platform's own id (the upsert key). */
 async function findByExternalId(conn, appId, platform, kind, externalId) {
+  appId = normalizeAppId(appId);
   assertKind(kind);
   const [rows] = await conn.query(
     `SELECT * FROM ${CHANNEL_TAXONOMY}
@@ -116,6 +121,7 @@ async function findByExternalId(conn, appId, platform, kind, externalId) {
  * matching for infix/contains semantics.
  */
 async function findByPrefix(conn, appId, platform, kind, prefix, limit = 20) {
+  appId = normalizeAppId(appId);
   assertKind(kind);
   const [rows] = await conn.query(
     `SELECT * FROM ${CHANNEL_TAXONOMY}
@@ -129,6 +135,7 @@ async function findByPrefix(conn, appId, platform, kind, prefix, limit = 20) {
 
 /** First row in name order — the last-resort fallback when nothing else resolves. */
 async function firstByName(conn, appId, platform, kind) {
+  appId = normalizeAppId(appId);
   assertKind(kind);
   const [rows] = await conn.query(
     `SELECT * FROM ${CHANNEL_TAXONOMY}
@@ -147,6 +154,7 @@ async function firstByName(conn, appId, platform, kind) {
  * @returns {Promise<{inserted:number, updated:number}>}
  */
 async function upsertMany(conn, appId, platform, kind, items, syncedAt) {
+  appId = normalizeAppId(appId);
   assertKind(kind);
   const list_ = Array.isArray(items) ? items.filter((i) => i && i.external_id && i.name) : [];
   if (!list_.length) return { inserted: 0, updated: 0 };
@@ -194,6 +202,7 @@ async function upsertMany(conn, appId, platform, kind, items, syncedAt) {
 
 /** Drop every row for a platform (full refresh / teardown). */
 async function removePlatform(conn, appId, platform) {
+  appId = normalizeAppId(appId);
   const [result] = await conn.query(
     `DELETE FROM ${CHANNEL_TAXONOMY} WHERE app_id = ? AND platform = ?`,
     [appId, platform]

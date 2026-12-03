@@ -75,6 +75,42 @@ function recordLangsReject(record, field) {
 }
 
 /**
+ * Persist a finished diagnosis run into diagnosis_reports (best-effort: a DB write
+ * failure must not block the diagnosis result returned to the caller).
+ */
+async function persistDiagnosisReport(res, args, durationMs) {
+  try {
+    const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
+    const checks = Array.isArray(res && res.checks) ? res.checks : [];
+    const issues = { fail: 0, warn: 0, info: 0, pass: 0, total: checks.length };
+    for (const c of checks) issues[c.status] = (issues[c.status] || 0) + 1;
+    const findings = checks
+      .filter((c) => c.status === 'fail' || c.status === 'warn')
+      .map((c) => `[${c.status}] ${c.dimension}/${c.name}: ${c.detail || ''}`)
+      .join('\n');
+    await t.db.withConn((conn) =>
+      t.db.diagnosisReports.create(conn, appId, {
+        url: res.url,
+        sample_pages: (res.evidence && res.evidence.pages) || [],
+        model: process.env.GEO_MODEL || null,
+        deep: args && args.deep !== false ? 1 : 0,
+        status: 'passed',
+        score_total: res.score ? res.score.total : null,
+        score_grade: res.score ? res.score.grade : null,
+        issues,
+        dimensions: res.score ? res.score.groups : [],
+        findings: findings || null,
+        tool_sequence: ['diagnose_site'],
+        duration_ms: durationMs,
+      })
+    );
+  } catch (e) {
+    // best-effort: swallow so the diagnosis result stays available to the caller
+    console.warn('[diagnose_site] persist diagnosis_reports failed:', e && e.message);
+  }
+}
+
+/**
  * Resolve the user workspace for a call.
  * `args.workspace` overrides everything for this one call; otherwise the already
  * bound / persisted value is used. Throws when unknown — nothing is invented here.
@@ -2331,6 +2367,7 @@ const tools = [
     }),
     async run(args, ctx) {
       if (!args.url) return fail(new Error('diagnose_site requires url'));
+      const started = Date.now();
       try {
         useWorkspace(args);
         const res = await t.diagnose.runDiagnosis({
@@ -2342,6 +2379,7 @@ const tools = [
           maxRequests: args.max_requests || 700,
           onProgress: ctx && ctx.onProgress,
         });
+        await persistDiagnosisReport(res, args, Date.now() - started);
         return ok(res);
       } catch (e) {
         return fail(e);

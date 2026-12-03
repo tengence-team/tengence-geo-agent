@@ -17,16 +17,15 @@
  * (PREFIX='tengence_geo_').
  * Versioning: PRAGMA user_version (see db/sqlite.js ensureSchema).
  *
- * channel_plan note: this table is WORKSPACE-LOCAL state (publishing calendar per
- * external platform), not part of the MySQL production schema — it lives only in
- * the SQLite file and is therefore defined here (not in schema.js).
+ * channel_plan note: this table's MySQL DDL lives in schema.js; the SQLite mirror
+ * below is the dialect twin. Both drivers share the same table name/columns/keys.
  * ============================================================================
  */
 
 const { TABLES } = require('./schema');
 
 /** Workspace-local channel publishing calendar (not in the MySQL schema). */
-const CHANNEL_PLAN = 'tengence_geo_channel_plan';
+const CHANNEL_PLAN = TABLES.channelPlan;
 
 /**
  * Workspace-local dictionary of an EXTERNAL platform's own taxonomy (category /
@@ -34,7 +33,7 @@ const CHANNEL_PLAN = 'tengence_geo_channel_plan';
  * site-scoped: every site that publishes to the platform shares one copy, so no
  * site needs its own taxonomy config file (portability).
  */
-const CHANNEL_TAXONOMY = 'tengence_geo_channel_taxonomy';
+const CHANNEL_TAXONOMY = TABLES.channelTaxonomy;
 
 /**
  * Workspace-local SCHEDULING-RULE table (channel_schedule): when each platform
@@ -45,15 +44,15 @@ const CHANNEL_TAXONOMY = 'tengence_geo_channel_taxonomy';
  * publish TASK): channel_plan's unique key requires a slug and cannot host
  * schedule rules.
  */
-const CHANNEL_SCHEDULE = 'tengence_geo_channel_schedule';
+const CHANNEL_SCHEDULE = TABLES.channelSchedule;
 
 /**
- * Workspace-local durable state for the geo-mcp MCP Tasks extension
- * (tengence_geo_mcp_tasks): one row = one long-running tool task handle.
- * Not part of the MySQL production schema — lives only in the SQLite file,
- * same as channel_plan / channel_taxonomy / channel_schedule.
+ * Durable state for long-running background tasks (tengence_geo_geo_tasks):
+ * one row = one long-running tool task handle. Mirrors the MySQL DDL in
+ * schema.js. (Formerly named mcp_tasks; MCP_TASKS is kept as a back-compat alias.)
  */
-const MCP_TASKS = 'tengence_geo_mcp_tasks';
+const GEO_TASKS = TABLES.geoTasks;
+const MCP_TASKS = GEO_TASKS;
 
 // NOTE: v4 (not v3) — some local DBs were already stamped 3 by a transient earlier
 // bump that was rolled back while the committed value stayed 2. The version stamp is
@@ -96,7 +95,11 @@ const MCP_TASKS = 'tengence_geo_mcp_tasks';
 // (0 rows, never written after 2026-09-20, never read). Existing DBs had them DROPPed
 // by a one-off operation (scripts/drop-legacy-metadata-tables-2026-11-24.js); fresh DBs
 // never create them because the DDL below no longer contains them.
-const SCHEMA_VERSION = 12;
+// v13 (2026-12-03): MySQL-ification — app_configs / channels / diagnosis_reports new
+// SQLite mirror tables; channel_plan / channel_taxonomy / channel_schedule carried into
+// the schema; mcp_tasks renamed geo_tasks. New tables are pure ADDITIVE (IF NOT EXISTS);
+// existing DBs keep their data.
+const SCHEMA_VERSION = 13;
 
 /**
  * publish_order is the history order every channel queue derives from, so the
@@ -127,7 +130,7 @@ function channelPlanDDL(tableName) {
   return `
 CREATE TABLE IF NOT EXISTS ${tableName} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id INTEGER NOT NULL DEFAULT 1,
+  app_id TEXT NOT NULL DEFAULT '1',
   platform TEXT NOT NULL,
   slug TEXT NOT NULL,
   lang TEXT NOT NULL DEFAULT 'zh-hans',
@@ -166,7 +169,7 @@ function channelScheduleDDL(tableName) {
   return `
 CREATE TABLE IF NOT EXISTS ${tableName} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id INTEGER NOT NULL DEFAULT 1,
+  app_id TEXT NOT NULL DEFAULT '1',
   platform TEXT NOT NULL,
   publish_time TEXT NOT NULL,
   count INTEGER NOT NULL DEFAULT 1,
@@ -179,7 +182,7 @@ CREATE TABLE IF NOT EXISTS ${tableName} (
 }
 
 /**
- * mcp_tasks DDL template (workspace-local geo-mcp MCP Tasks durable state).
+ * geo_tasks DDL template (workspace-local durable background task state).
  *
  * One row = one long-running tool task handle (official Task vocabulary):
  *   - task_id           durable handle (uuid) — survives client/server restarts
@@ -191,11 +194,11 @@ CREATE TABLE IF NOT EXISTS ${tableName} (
  *   - expires_at        TTL expiry, swept by the task manager
  * Unique key = (app_id, task_id) — multi-tenant durable handle.
  */
-function mcpTasksDDL(tableName) {
+function geoTasksDDL(tableName) {
   return `
 CREATE TABLE IF NOT EXISTS ${tableName} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id INTEGER NOT NULL DEFAULT 1,
+  app_id TEXT NOT NULL DEFAULT '1',
   task_id TEXT NOT NULL,
   name TEXT NOT NULL,
   status TEXT DEFAULT 'working',
@@ -477,7 +480,7 @@ CREATE INDEX IF NOT EXISTS idx_sqlite_channel_plan_status ON ${CHANNEL_PLAN} (ap
 --     — that matching runs in the application layer over the small dictionary.
 CREATE TABLE IF NOT EXISTS ${CHANNEL_TAXONOMY} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id INTEGER NOT NULL DEFAULT 1,
+  app_id TEXT NOT NULL DEFAULT '1',
   platform TEXT NOT NULL,
   kind TEXT NOT NULL,
   external_id TEXT NOT NULL,
@@ -498,11 +501,88 @@ ${channelScheduleDDL(CHANNEL_SCHEDULE)}
 CREATE INDEX IF NOT EXISTS idx_channel_schedule_app ON ${CHANNEL_SCHEDULE} (app_id);
 CREATE INDEX IF NOT EXISTS idx_channel_schedule_platform ON ${CHANNEL_SCHEDULE} (app_id, platform, enabled);
 
--- ========== 20. geo-mcp long-running task state (workspace-local, MCP Tasks) ==========
-${mcpTasksDDL(MCP_TASKS)}
-CREATE INDEX IF NOT EXISTS idx_sqlite_mcp_tasks_app ON ${MCP_TASKS} (app_id);
-CREATE INDEX IF NOT EXISTS idx_sqlite_mcp_tasks_status ON ${MCP_TASKS} (app_id, status);
-CREATE INDEX IF NOT EXISTS idx_sqlite_mcp_tasks_updated ON ${MCP_TASKS} (app_id, updated_at);
+-- ========== 20. application-level config (app = SEO content-production workspace) ==========
+CREATE TABLE IF NOT EXISTS ${TABLES.appConfigs} (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  app_id TEXT NOT NULL DEFAULT '1',
+  name TEXT NOT NULL,
+  description TEXT,
+  default_lang TEXT DEFAULT 'zh-hans',
+  default_region_market TEXT DEFAULT 'cn',
+  default_region_currency TEXT DEFAULT 'CNY',
+  default_provider TEXT,
+  monitor_config TEXT,
+  settings TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%S','now','localtime')),
+  updated_at TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%S','now','localtime')),
+  UNIQUE (app_id)
+);
+
+-- ========== 21. distribution channel config (ordinary channels; owned site = one channel) ==========
+CREATE TABLE IF NOT EXISTS ${TABLES.channels} (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  app_id TEXT NOT NULL DEFAULT '1',
+  channel_key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  endpoint TEXT,
+  auth_type TEXT,
+  credentials TEXT,
+  config TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  last_published_at TEXT,
+  created_at TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%S','now','localtime')),
+  updated_at TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%S','now','localtime')),
+  UNIQUE (app_id, channel_key)
+);
+CREATE INDEX IF NOT EXISTS idx_sqlite_channels_app_platform ON ${TABLES.channels} (app_id, platform);
+
+-- ========== 22. diagnosis report (app + url scoped; no channel) ==========
+CREATE TABLE IF NOT EXISTS ${TABLES.diagnosisReports} (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  app_id TEXT NOT NULL DEFAULT '1',
+  task_id TEXT,
+  url TEXT NOT NULL,
+  sample_pages TEXT,
+  model TEXT,
+  deep INTEGER DEFAULT 0,
+  status TEXT,
+  score_total INTEGER,
+  score_grade TEXT,
+  issues TEXT,
+  dimensions TEXT,
+  findings TEXT,
+  report_md TEXT,
+  tool_sequence TEXT,
+  error TEXT,
+  duration_ms INTEGER,
+  created_at TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%S','now','localtime')),
+  updated_at TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%S','now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_sqlite_diag_app_url ON ${TABLES.diagnosisReports} (app_id, url);
+CREATE INDEX IF NOT EXISTS idx_sqlite_diag_task ON ${TABLES.diagnosisReports} (task_id);
+CREATE INDEX IF NOT EXISTS idx_sqlite_diag_created ON ${TABLES.diagnosisReports} (created_at);
+
+-- ========== 23. durable background task state (replaces former mcp_tasks) ==========
+${geoTasksDDL(GEO_TASKS)}
+CREATE INDEX IF NOT EXISTS idx_sqlite_geo_tasks_app ON ${GEO_TASKS} (app_id);
+CREATE INDEX IF NOT EXISTS idx_sqlite_geo_tasks_status ON ${GEO_TASKS} (app_id, status);
+CREATE INDEX IF NOT EXISTS idx_sqlite_geo_tasks_updated ON ${GEO_TASKS} (app_id, updated_at);
 `;
 
-module.exports = { SCHEMA_VERSION, PLAN_ORDER_INDEX_SQL, createSqliteTablesSQL, CHANNEL_PLAN, CHANNEL_TAXONOMY, CHANNEL_SCHEDULE, MCP_TASKS, channelPlanDDL, channelScheduleDDL, mcpTasksDDL };
+module.exports = {
+  SCHEMA_VERSION,
+  PLAN_ORDER_INDEX_SQL,
+  createSqliteTablesSQL,
+  CHANNEL_PLAN,
+  CHANNEL_TAXONOMY,
+  CHANNEL_SCHEDULE,
+  GEO_TASKS,
+  // Back-compat aliases (former mcp_tasks naming)
+  MCP_TASKS,
+  channelPlanDDL,
+  channelScheduleDDL,
+  geoTasksDDL,
+  mcpTasksDDL: geoTasksDDL,
+};

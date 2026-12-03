@@ -19,7 +19,9 @@
  * ============================================================================
  */
 
-const { MCP_TASKS } = require('./sqlite-schema');
+const { GEO_TASKS } = require('./sqlite-schema');
+const { normalizeAppId } = require('./app-id');
+const TASK_TABLE = GEO_TASKS;
 
 const TASK_TERMINAL = new Set(['completed', 'failed', 'cancelled']);
 const TASK_VALID = new Set(['working', 'input_required', 'completed', 'failed', 'cancelled']);
@@ -37,12 +39,13 @@ function assertStatus(s) {
  * @returns {Promise<object>} the stored row
  */
 async function insert(conn, appId, row) {
+  appId = normalizeAppId(appId);
   if (!row || !row.task_id || !row.name) {
     throw new Error('mcp_tasks insert requires task_id + name');
   }
   const status = row.status === undefined ? 'working' : assertStatus(row.status);
   const [result] = await conn.query(
-    `INSERT INTO ${MCP_TASKS} (app_id, task_id, name, status, ttl_ms, poll_interval_ms, expires_at)
+    `INSERT INTO ${TASK_TABLE} (app_id, task_id, name, status, ttl_ms, poll_interval_ms, expires_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [appId, row.task_id, row.name, status,
       row.ttl_ms === undefined ? null : Number(row.ttl_ms),
@@ -50,7 +53,7 @@ async function insert(conn, appId, row) {
       row.expires_at === undefined ? null : row.expires_at]
   );
   const [rows] = await conn.query(
-    `SELECT * FROM ${MCP_TASKS} WHERE app_id = ? AND id = ?`,
+    `SELECT * FROM ${TASK_TABLE} WHERE app_id = ? AND id = ?`,
     [appId, Number(result.insertId)]
   );
   return rows[0];
@@ -58,8 +61,9 @@ async function insert(conn, appId, row) {
 
 /** Get one task by its durable handle. */
 async function getByTaskId(conn, appId, taskId) {
+  appId = normalizeAppId(appId);
   const [rows] = await conn.query(
-    `SELECT * FROM ${MCP_TASKS} WHERE app_id = ? AND task_id = ? LIMIT 1`,
+    `SELECT * FROM ${TASK_TABLE} WHERE app_id = ? AND task_id = ? LIMIT 1`,
     [appId, String(taskId)]
   );
   return rows[0] || null;
@@ -71,6 +75,7 @@ async function getByTaskId(conn, appId, taskId) {
  * @returns {Promise<object|null>} the updated row, or null if not found
  */
 async function update(conn, appId, taskId, patch = {}) {
+  appId = normalizeAppId(appId);
   const existing = await getByTaskId(conn, appId, taskId);
   if (!existing) return null;
 
@@ -92,7 +97,7 @@ async function update(conn, appId, taskId, patch = {}) {
 
   params.push(appId, String(taskId));
   await conn.query(
-    `UPDATE ${MCP_TASKS} SET ${sets.join(', ')}, updated_at = NOW() WHERE app_id = ? AND task_id = ?`,
+    `UPDATE ${TASK_TABLE} SET ${sets.join(', ')}, updated_at = NOW() WHERE app_id = ? AND task_id = ?`,
     params
   );
   return getByTaskId(conn, appId, taskId);
@@ -103,8 +108,9 @@ async function update(conn, appId, taskId, patch = {}) {
  * @returns {Promise<{deleted:number}>}
  */
 async function sweepExpired(conn, appId, now) {
+  appId = appId === undefined ? undefined : normalizeAppId(appId);
   const cutoff = now || null;
-  let sql = `DELETE FROM ${MCP_TASKS}
+  let sql = `DELETE FROM ${TASK_TABLE}
     WHERE status IN ('completed','failed','cancelled') AND expires_at IS NOT NULL AND expires_at < ?`;
   const params = [cutoff];
   if (appId !== undefined) {
@@ -117,7 +123,8 @@ async function sweepExpired(conn, appId, now) {
 
 /** Count active (non-terminal) tasks, optionally per app. */
 async function countActive(conn, appId) {
-  let sql = `SELECT COUNT(*) AS n FROM ${MCP_TASKS} WHERE status NOT IN ('completed','failed','cancelled')`;
+  appId = appId === undefined ? undefined : normalizeAppId(appId);
+  let sql = `SELECT COUNT(*) AS n FROM ${TASK_TABLE} WHERE status NOT IN ('completed','failed','cancelled')`;
   const params = [];
   if (appId !== undefined) {
     sql += ' AND app_id = ?';
@@ -128,7 +135,8 @@ async function countActive(conn, appId) {
 }
 
 module.exports = {
-  MCP_TASKS,
+  GEO_TASKS: TASK_TABLE,
+  MCP_TASKS: TASK_TABLE,
   TASK_VALID,
   TASK_TERMINAL,
   insert,

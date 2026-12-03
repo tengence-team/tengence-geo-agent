@@ -3,7 +3,7 @@
  * Durable task facade (geo-orchestrator/task)
  * ============================================================================
  * Protocol-neutral background task bookkeeping on top of the existing
- * tengence_geo_mcp_tasks table (no new table). A task is persisted `working`
+ * tengence_geo_geo_tasks table (no new table). A task is persisted `working`
  * before the background work starts; the runner writes back progress snapshots
  * and a terminal result/error.
  *
@@ -76,7 +76,7 @@ async function createTask(opts) {
   const expiresAt = new Date(Date.now() + ttlMs).toISOString();
 
   await t.db.withConn((conn) =>
-    t.db.mcpTasks.insert(conn, appId, {
+    t.db.geoTasks.insert(conn, appId, {
       task_id: taskId,
       name: opts.name,
       status: 'working',
@@ -91,7 +91,7 @@ async function createTask(opts) {
   const onProgress = (p) => {
     try {
       t.db
-        .withConn((conn) => t.db.mcpTasks.update(conn, appId, taskId, { progress: JSON.stringify(p) }))
+        .withConn((conn) => t.db.geoTasks.update(conn, appId, taskId, { progress: JSON.stringify(p) }))
         .then(() => notify(taskId))
         .catch(() => {});
     } catch { /* progress must never break the run */ }
@@ -101,12 +101,12 @@ async function createTask(opts) {
     try {
       const result = await opts.workFn(onProgress, taskId);
       await t.db.withConn((conn) =>
-        t.db.mcpTasks.update(conn, appId, taskId, { status: 'completed', result: JSON.stringify(result) })
+        t.db.geoTasks.update(conn, appId, taskId, { status: 'completed', result: JSON.stringify(result) })
       );
     } catch (e) {
       const message = e && e.message ? e.message : String(e);
       await t.db.withConn((conn) =>
-        t.db.mcpTasks.update(conn, appId, taskId, { status: 'failed', error: JSON.stringify({ message }) })
+        t.db.geoTasks.update(conn, appId, taskId, { status: 'failed', error: JSON.stringify({ message }) })
       );
     } finally {
       notify(taskId);
@@ -126,15 +126,15 @@ async function createTask(opts) {
 /** Read current task state. */
 async function getTask(appId, taskId) {
   const id = appId === undefined ? resolveCurrentAppId() : Number(appId);
-  return t.db.withConn((conn) => t.db.mcpTasks.getByTaskId(conn, id, String(taskId)));
+  return t.db.withConn((conn) => t.db.geoTasks.getByTaskId(conn, id, String(taskId)));
 }
 
 /** Cooperative cancel; terminal states are sticky in the repo. */
 async function cancelTask(appId, taskId) {
   const id = appId === undefined ? resolveCurrentAppId() : Number(appId);
-  const row = await t.db.withConn((conn) => t.db.mcpTasks.getByTaskId(conn, id, String(taskId)));
+  const row = await t.db.withConn((conn) => t.db.geoTasks.getByTaskId(conn, id, String(taskId)));
   if (!row) return null;
-  await t.db.withConn((conn) => t.db.mcpTasks.update(conn, id, String(taskId), { status: 'cancelled' }));
+  await t.db.withConn((conn) => t.db.geoTasks.update(conn, id, String(taskId), { status: 'cancelled' }));
   return getTask(id, taskId);
 }
 

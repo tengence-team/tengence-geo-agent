@@ -18,6 +18,7 @@
  */
 
 const { CHANNEL_SCHEDULE } = require('./sqlite-schema');
+const { normalizeAppId } = require('./app-id');
 
 /** Accepts "HH:MM" with zero-padded hours; returns the normalized string. */
 const RE_TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -47,6 +48,7 @@ function normalizeEnabled(e) {
 
 /** List schedule rows (optional platform / enabled filter). */
 async function list(conn, appId, filters = {}) {
+  appId = normalizeAppId(appId);
   let sql = `SELECT * FROM ${CHANNEL_SCHEDULE} WHERE app_id = ?`;
   const params = [appId];
   if (filters.platform) {
@@ -64,6 +66,7 @@ async function list(conn, appId, filters = {}) {
 
 /** Get one schedule row by primary key. */
 async function getById(conn, appId, id) {
+  appId = normalizeAppId(appId);
   const [rows] = await conn.query(
     `SELECT * FROM ${CHANNEL_SCHEDULE} WHERE app_id = ? AND id = ?`,
     [appId, id]
@@ -73,6 +76,7 @@ async function getById(conn, appId, id) {
 
 /** Lookup by the unique key (platform, publish_time). */
 async function getByKey(conn, appId, platform, publishTime) {
+  appId = normalizeAppId(appId);
   const [rows] = await conn.query(
     `SELECT * FROM ${CHANNEL_SCHEDULE}
       WHERE app_id = ? AND platform = ? AND publish_time = ? LIMIT 1`,
@@ -88,6 +92,7 @@ async function getByKey(conn, appId, platform, publishTime) {
  * @returns {Promise<{id:number, action:'insert'|'update', row:object}>}
  */
 async function set(conn, appId, row) {
+  appId = normalizeAppId(appId);
   if (!row || !row.platform || row.publish_time == null) {
     throw new Error('channel_schedule set requires platform + publish_time');
   }
@@ -127,6 +132,7 @@ async function set(conn, appId, row) {
  * @returns {Promise<{deleted:number}>}
  */
 async function del(conn, appId, key) {
+  appId = normalizeAppId(appId);
   if (!key) throw new Error('channel_schedule del requires { id } or { platform, publish_time }');
   if (key.id !== undefined && key.id !== null) {
     const [result] = await conn.query(
@@ -150,6 +156,7 @@ async function del(conn, appId, key) {
  * @param {string} [ts] optional timestamp, default NOW()
  */
 async function markLastRun(conn, appId, id, ts) {
+  appId = normalizeAppId(appId);
   const [rows] = await conn.query(
     `SELECT * FROM ${CHANNEL_SCHEDULE} WHERE app_id = ? AND id = ?`,
     [appId, id]

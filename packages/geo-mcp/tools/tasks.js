@@ -8,7 +8,7 @@
  *   { resultType: 'task', taskId, status, ttlMs, pollIntervalMs, createdAt, lastUpdatedAt }
  * and the SDK high-level tools/call emits it verbatim (tools/call is in the
  * EXTENDED_RESULT_TYPE_METHODS set). The task's durable state lives in
- * tengence_geo_mcp_tasks (app_id multi-tenant), managed via t.db.mcpTasks.
+ * tengence_geo_geo_tasks (app_id multi-tenant), managed via t.db.geoTasks.
  *
  * The work (tool.run) is started in-process via setImmediate so tools/call never
  * blocks; terminal state is written back by the background runner. Cancellation
@@ -89,7 +89,7 @@ async function createTask(appId, meta, workFn) {
   const expiresAt = new Date(Date.now() + ttlMs).toISOString();
 
   await t.db.withConn((conn) =>
-    t.db.mcpTasks.insert(conn, appId, {
+    t.db.geoTasks.insert(conn, appId, {
       task_id: taskId,
       name: meta.name,
       status: 'working',
@@ -106,7 +106,7 @@ async function createTask(appId, meta, workFn) {
   const onProgress = (p) => {
     try {
       t.db
-        .withConn((conn) => t.db.mcpTasks.update(conn, appId, taskId, { progress: JSON.stringify(p) }))
+        .withConn((conn) => t.db.geoTasks.update(conn, appId, taskId, { progress: JSON.stringify(p) }))
         .then(() => taskNotify.publishTask(taskId))
         .catch(() => {});
     } catch {
@@ -118,12 +118,12 @@ async function createTask(appId, meta, workFn) {
     try {
       const result = await workFn(onProgress);
       await t.db.withConn((conn) =>
-        t.db.mcpTasks.update(conn, appId, taskId, { status: 'completed', result: JSON.stringify(result) })
+        t.db.geoTasks.update(conn, appId, taskId, { status: 'completed', result: JSON.stringify(result) })
       );
     } catch (e) {
       const message = e && e.message ? e.message : String(e);
       await t.db.withConn((conn) =>
-        t.db.mcpTasks.update(conn, appId, taskId, { status: 'failed', error: JSON.stringify({ message }) })
+        t.db.geoTasks.update(conn, appId, taskId, { status: 'failed', error: JSON.stringify({ message }) })
       );
     } finally {
       // S7 (方案 A): publish the standard resources/updated change notification for
@@ -147,14 +147,14 @@ async function createTask(appId, meta, workFn) {
 
 /** Read current task state (for tasks/get). */
 async function getTask(appId, taskId) {
-  return t.db.withConn((conn) => t.db.mcpTasks.getByTaskId(conn, appId, taskId));
+  return t.db.withConn((conn) => t.db.geoTasks.getByTaskId(conn, appId, taskId));
 }
 
 /** Cooperative cancel (for tasks/cancel). */
 async function cancelTask(appId, taskId) {
-  const row = await t.db.withConn((conn) => t.db.mcpTasks.getByTaskId(conn, appId, taskId));
+  const row = await t.db.withConn((conn) => t.db.geoTasks.getByTaskId(conn, appId, taskId));
   if (!row) return null;
-  await t.db.withConn((conn) => t.db.mcpTasks.update(conn, appId, taskId, { status: 'cancelled' }));
+  await t.db.withConn((conn) => t.db.geoTasks.update(conn, appId, taskId, { status: 'cancelled' }));
   return getTask(appId, taskId);
 }
 

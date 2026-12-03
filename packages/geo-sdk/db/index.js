@@ -46,8 +46,22 @@ module.exports = {
   channelTaxonomy: require('./channel-taxonomy'),
   /** Per-platform publishing-task table (one row = one (platform, slug, lang) task) */
   channelPlan: require('./channel-plan'),
+  /** Auto-publish scheduling-rule table (one row = one (platform, publish_time) slot) */
+  channelSchedule: require('./channel-schedule'),
+  /** Application-level config (one row per app; app = content-production workspace) */
+  appConfigs: require('./app-config'),
+  /** Distribution channel config (ordinary channels; owned site is one channel) */
+  channels: require('./channel'),
+  /** Diagnosis report (app + url scoped; no channel) */
+  diagnosisReports: require('./diagnosis-report'),
   /** geo-mcp long-running task state (MCP Tasks extension, workspace-local) */
   mcpTasks: require('./mcp-tasks'),
+  /** Alias for the long-running task repository (renamed from mcp_tasks) */
+  geoTasks: require('./mcp-tasks'),
+  /** Channel credential AES-GCM envelope helpers */
+  crypto: require('./crypto'),
+  /** app_id normalization to canonical string form */
+  appId: require('./app-id'),
   /** JSON column / JSON-string tolerant parsing (single source, converged in batch 6) */
   value: require('./value'),
   /** Image repository (all capabilities moved from the business repo) */

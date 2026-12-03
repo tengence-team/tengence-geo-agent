@@ -20,13 +20,27 @@ const PREFIX = 'tengence_geo_';
 
 const TABLES = {
   articles: `${PREFIX}articles`,
-   categories: `${PREFIX}categories`,
+  categories: `${PREFIX}categories`,
   tags: `${PREFIX}tags`,
   images: `${PREFIX}images`,
   articleImages: `${PREFIX}article_images`,
   geoMonitorAnswers: `${PREFIX}geo_monitor_answers`,
   geoMonitorResults: `${PREFIX}geo_monitor_results`,
   articlePlan: `${PREFIX}article_plan`,
+  // Application-level config (one row per app; app = SEO content-production workspace)
+  appConfigs: `${PREFIX}app_configs`,
+  // Distribution channel config (any ordinary channel; owned site is just one channel)
+  channels: `${PREFIX}channels`,
+  // Diagnosis report (app + url scoped; no channel)
+  diagnosisReports: `${PREFIX}diagnosis_reports`,
+  // Per-platform publishing TASK table (one row = one (platform, slug, lang) task)
+  channelPlan: `${PREFIX}channel_plan`,
+  // External-platform taxonomy dictionary (category/tag id + name cache)
+  channelTaxonomy: `${PREFIX}channel_taxonomy`,
+  // Auto-publish scheduling-rule table (one row = one (platform, publish_time) slot)
+  channelSchedule: `${PREFIX}channel_schedule`,
+  // Durable state for long-running background tasks (replaces the former mcp_tasks)
+  geoTasks: `${PREFIX}geo_tasks`,
 };
 
 /** Tables db-init.js actually creates */
@@ -42,6 +56,15 @@ const CREATED_BY_DB_INIT = [
   // Article plan table (added P2 2026-09-20: single source of truth for Hub & Spoke
   // article planning / publishing schedule)
   TABLES.articlePlan,
+  // Application / channel / diagnosis model (MySQL-ification 2026-12-03)
+  TABLES.appConfigs,
+  TABLES.channels,
+  TABLES.diagnosisReports,
+  // Former SQLite-only orchestration tables, now carried into the MySQL schema
+  TABLES.channelPlan,
+  TABLES.channelTaxonomy,
+  TABLES.channelSchedule,
+  TABLES.geoTasks,
 ];
 
 /** Tables that were "in use but had no DDL" (batch D completed them on 2026-09-14; now empty) */
@@ -334,10 +357,167 @@ CREATE TABLE IF NOT EXISTS ${TABLES.articlePlan} (
     INDEX idx_batch (app_id, publish_batch),
     INDEX idx_tags ((CAST(tags AS CHAR(50) ARRAY)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='article plan table (Hub & Spoke article planning / publishing schedule; single source of truth)';
+
+-- 18. application-level config (one row per app; app = SEO content-production workspace)
+CREATE TABLE IF NOT EXISTS ${TABLES.appConfigs} (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (multi-tenant; string slug)',
+    name VARCHAR(200) NOT NULL COMMENT 'application display name',
+    description TEXT COMMENT 'application description',
+    default_lang VARCHAR(10) DEFAULT 'zh-hans' COMMENT 'default content language',
+    default_region_market VARCHAR(10) DEFAULT 'cn' COMMENT 'default target market',
+    default_region_currency VARCHAR(10) DEFAULT 'CNY' COMMENT 'default currency',
+    default_provider VARCHAR(100) COMMENT 'default model provider',
+    monitor_config JSON COMMENT 'GEO monitor config: brand/competitor/markers/models/pricing',
+    settings JSON COMMENT 'generic application settings (difficulty/word-count/read-time fallbacks)',
+    status VARCHAR(20) NOT NULL DEFAULT 'active' COMMENT 'active | archived',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    UNIQUE KEY uk_app_id (app_id),
+    INDEX idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='application-level config';
+
+-- 19. distribution channel config (ordinary channels; owned site is just one channel)
+CREATE TABLE IF NOT EXISTS ${TABLES.channels} (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (multi-tenant; string slug)',
+    channel_key VARCHAR(100) NOT NULL COMMENT 'per-app channel key (stable business id)',
+    name VARCHAR(200) NOT NULL COMMENT 'channel display name',
+    platform VARCHAR(50) NOT NULL COMMENT 'platform key: wordpress|wechat|juejin|blog|devto|baijiahao|zhihu|csdn|aliyun|tencent|toutiao|xiaohongshu',
+    endpoint VARCHAR(500) COMMENT 'channel address / site URL',
+    auth_type VARCHAR(30) COMMENT 'wordpress_password|cookie|api_key|wechat_secret|...',
+    credentials TEXT COMMENT 'encrypted credential envelope (AES-GCM JSON; plaintext never stored here)',
+    config JSON COMMENT 'channel publish params (per_day/skip_dates/default_status/default category/tags)',
+    status VARCHAR(20) NOT NULL DEFAULT 'active' COMMENT 'active | paused',
+    last_published_at DATETIME COMMENT 'last successful publish time',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    UNIQUE KEY uk_app_channel (app_id, channel_key),
+    INDEX idx_app_platform (app_id, platform)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='distribution channel config';
+
+-- 20. diagnosis report (app + url scoped; carries no channel)
+CREATE TABLE IF NOT EXISTS ${TABLES.diagnosisReports} (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (multi-tenant; string slug)',
+    task_id VARCHAR(64) COMMENT 'linked geo_tasks.task_id when the diagnosis ran as a background task',
+    url VARCHAR(500) NOT NULL COMMENT 'diagnosed URL (homepage / main URL)',
+    sample_pages JSON COMMENT 'sampled representative pages actually checked (url/status/error list)',
+    model VARCHAR(100) COMMENT 'model used',
+    deep TINYINT DEFAULT 0 COMMENT 'whether deep diagnosis ran',
+    status VARCHAR(20) COMMENT 'running | passed | failed | max_turns_exceeded',
+    score_total INT COMMENT 'total score 0-100',
+    score_grade VARCHAR(10) COMMENT 'grade A-D',
+    issues JSON COMMENT 'issue counters { fail, warn, info, total }',
+    dimensions JSON COMMENT 'per-dimension scores',
+    findings LONGTEXT COMMENT 'key findings / finalOutput summary',
+    report_md LONGTEXT COMMENT 'full Markdown report body (persisted)',
+    tool_sequence JSON COMMENT 'tool invocation sequence',
+    error TEXT COMMENT 'error message',
+    duration_ms INT COMMENT 'elapsed milliseconds',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    INDEX idx_app_url (app_id, url),
+    INDEX idx_task (task_id),
+    INDEX idx_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='diagnosis report';
+
+-- 21. per-platform publishing TASK table (one row = one (platform, slug, lang) task)
+CREATE TABLE IF NOT EXISTS ${TABLES.channelPlan} (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (string slug)',
+    platform VARCHAR(50) NOT NULL,
+    slug VARCHAR(255) NOT NULL,
+    lang VARCHAR(10) NOT NULL DEFAULT 'zh-hans',
+    period VARCHAR(100),
+    topic TEXT,
+    weekday VARCHAR(20),
+    status VARCHAR(20) NOT NULL DEFAULT 'todo',
+    draft_ids JSON COMMENT 'platform draft ids (wechat media_id / juejin draft_id)',
+    article_id VARCHAR(64) COMMENT 'external platform article id (Snowflake kept as text)',
+    notes TEXT,
+    error_code VARCHAR(100),
+    error_message TEXT,
+    error_stage VARCHAR(100),
+    error_detail TEXT,
+    failed_at DATETIME,
+    schedule_at DATETIME,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    UNIQUE KEY uk_app_platform_slug_lang (app_id, platform, slug, lang),
+    INDEX idx_app_status (app_id, platform, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='channel publishing tasks';
+
+-- 22. external-platform taxonomy dictionary (category/tag id + name cache; platform-scoped)
+CREATE TABLE IF NOT EXISTS ${TABLES.channelTaxonomy} (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (string slug)',
+    platform VARCHAR(50) NOT NULL,
+    kind VARCHAR(20) NOT NULL,
+    external_id VARCHAR(100) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    parent_id VARCHAR(100),
+    extra JSON,
+    synced_at DATETIME,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    UNIQUE KEY uk_app_platform_kind_ext (app_id, platform, kind, external_id),
+    INDEX idx_name (app_id, platform, kind, name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='channel taxonomy dictionary';
+
+-- 23. auto-publish scheduling-rule table (one row = one (platform, publish_time) slot; TEMPLATE, no slug)
+CREATE TABLE IF NOT EXISTS ${TABLES.channelSchedule} (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (string slug)',
+    platform VARCHAR(50) NOT NULL,
+    publish_time VARCHAR(10) NOT NULL COMMENT 'slot time HH:MM',
+    count INT NOT NULL DEFAULT 1 COMMENT 'articles taken per fire',
+    enabled TINYINT NOT NULL DEFAULT 1 COMMENT '0=paused 1=enabled',
+    last_run_at DATETIME COMMENT 'last successful fire (day-level re-fire guard)',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    UNIQUE KEY uk_app_platform_time (app_id, platform, publish_time),
+    INDEX idx_platform_enabled (app_id, platform, enabled)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='channel publish scheduling rules';
+
+-- 24. durable state for long-running background tasks (replaces former mcp_tasks)
+CREATE TABLE IF NOT EXISTS ${TABLES.geoTasks} (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (string slug)',
+    task_id VARCHAR(64) NOT NULL COMMENT 'durable handle (uuid)',
+    name VARCHAR(200) NOT NULL,
+    status VARCHAR(20) DEFAULT 'working' COMMENT 'working | input_required | completed | failed | cancelled',
+    ttl_ms INT COMMENT 'durable lifetime',
+    poll_interval_ms INT COMMENT 'suggested poll cadence',
+    progress JSON COMMENT 'progress snapshot',
+    input_requests JSON COMMENT 'outstanding inputRequests map',
+    result JSON COMMENT 'terminal result (completed)',
+    error TEXT COMMENT 'terminal error (failed)',
+    expires_at DATETIME COMMENT 'TTL expiry',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    UNIQUE KEY uk_app_task (app_id, task_id),
+    INDEX idx_app_status (app_id, status),
+    INDEX idx_app_updated (app_id, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='background task durable state';
 `;
 
 // Drop SQL (reverse dependency order; the two monitor tables have no FKs, dropped first)
 const dropTablesSQL = `
+DROP TABLE IF EXISTS ${TABLES.geoTasks};
+DROP TABLE IF EXISTS ${TABLES.channelSchedule};
+DROP TABLE IF EXISTS ${TABLES.channelTaxonomy};
+DROP TABLE IF EXISTS ${TABLES.channelPlan};
+DROP TABLE IF EXISTS ${TABLES.diagnosisReports};
+DROP TABLE IF EXISTS ${TABLES.channels};
+DROP TABLE IF EXISTS ${TABLES.appConfigs};
 DROP TABLE IF EXISTS ${TABLES.geoMonitorResults};
 DROP TABLE IF EXISTS ${TABLES.geoMonitorAnswers};
 DROP TABLE IF EXISTS ${TABLES.articleImages};

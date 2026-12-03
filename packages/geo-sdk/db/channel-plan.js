@@ -20,6 +20,7 @@
  */
 
 const { CHANNEL_PLAN } = require('./sqlite-schema');
+const { normalizeAppId } = require('./app-id');
 const { ALL: STATUSES, canTransition, normalize } = require('../channel-state/states');
 
 // Status vocabulary + legal moves live in channel-state/states.js (single source).
@@ -74,6 +75,7 @@ function normalizeRow(row) {
  * @param {object} filters { platform, status, lang, slug, limit }
  */
 async function list(conn, appId, filters = {}) {
+  appId = normalizeAppId(appId);
   let sql = `SELECT * FROM ${CHANNEL_PLAN} WHERE app_id = ?`;
   const params = [appId];
   if (filters.platform) {
@@ -103,12 +105,14 @@ async function list(conn, appId, filters = {}) {
 
 /** Get one row by primary key. */
 async function getById(conn, appId, id) {
+  appId = normalizeAppId(appId);
   const [rows] = await conn.query(`SELECT * FROM ${CHANNEL_PLAN} WHERE app_id = ? AND id = ?`, [appId, id]);
   return normalizeRow(rows[0] || null);
 }
 
 /** Lookup by the unique key (platform, slug, lang). */
 async function getByKey(conn, appId, platform, slug, lang) {
+  appId = normalizeAppId(appId);
   const [rows] = await conn.query(
     `SELECT * FROM ${CHANNEL_PLAN}
       WHERE app_id = ? AND platform = ? AND slug = ? AND lang = ? LIMIT 1`,
@@ -146,6 +150,7 @@ function resolveDraftIds(existing, row) {
  * @returns {Promise<{id:number, action:'insert'|'update'}>}
  */
 async function upsert(conn, appId, row) {
+  appId = normalizeAppId(appId);
   const lang = normalizeLang(row.lang);
   if (row.status !== undefined && !STATUSES.includes(normalize(row.status))) {
     const { invalidState } = require('../channel-state/errors');
@@ -229,6 +234,7 @@ async function upsert(conn, appId, row) {
  * used by the publish pipeline after a draft is actually created.
  */
 async function markStatus(conn, appId, id, status, draftIds) {
+  appId = normalizeAppId(appId);
   if (!STATUSES.includes(status)) {
     throw new Error(`Invalid channel_plan status "${status}" (allowed: ${STATUSES.join(', ')})`);
   }
@@ -255,6 +261,7 @@ async function markStatus(conn, appId, id, status, draftIds) {
  * can be referenced later (deep-linking, re-checks) without re-querying the platform.
  */
 async function setArticleId(conn, appId, id, articleId) {
+  appId = normalizeAppId(appId);
   // Keep as string — Juejin article ids are 19-digit Snowflake ids that lose precision as a JS Number.
   await conn.query(
     `UPDATE ${CHANNEL_PLAN} SET article_id = ?, updated_at = NOW() WHERE app_id = ? AND id = ?`,
@@ -265,6 +272,7 @@ async function setArticleId(conn, appId, id, articleId) {
 
 /** Delete every row for a platform (used to drop a stale bulk-import). */
 async function removeAll(conn, appId, platform) {
+  appId = normalizeAppId(appId);
   const [result] = await conn.query(
     `DELETE FROM ${CHANNEL_PLAN} WHERE app_id = ? AND platform = ?`,
     [appId, platform]
@@ -277,6 +285,7 @@ async function removeAll(conn, appId, platform) {
  * flags, retry hints). Preserves existing notes; no-op on a missing row.
  */
 async function appendNotes(conn, appId, id, note) {
+  appId = normalizeAppId(appId);
   const existing = await getById(conn, appId, id);
   if (!existing) return { id: Number(id), appended: false };
   const prev = existing.notes || '';
@@ -295,6 +304,7 @@ async function appendNotes(conn, appId, id, note) {
  * @returns {Promise<{id:number, draftIds:string[]}>}
  */
 async function appendDraftIds(conn, appId, id, ids) {
+  appId = normalizeAppId(appId);
   const existing = await getById(conn, appId, id);
   if (!existing) return { id: Number(id), draftIds: [] };
   const merged = Array.from(

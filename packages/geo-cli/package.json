@@ -24,7 +24,9 @@
     "tengence-geo-submit-gsc": "bin/submit-gsc.js",
     "tengence-geo-submit-indexnow": "bin/submit-indexnow.js",
     "tengence-geo-bing-webmaster": "bin/bing-webmaster.js",
-    "tengence-geo-taxonomy": "bin/taxonomy.js"
+    "tengence-geo-taxonomy": "bin/taxonomy.js",
+    "tengence-geo-app": "bin/app.js",
+    "tengence-geo-channel": "bin/channel.js"
   },
   "files": [
     "bin/"
