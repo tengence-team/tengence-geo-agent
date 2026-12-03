@@ -18,6 +18,7 @@
 
 const media = require('./media');
 const target = require('./target');
+const credentials = require('./credentials');
 const request = require('./request');
 const posts = require('./posts');
 const content = require('./content');
@@ -27,6 +28,7 @@ const terms = require('./terms');
 
 module.exports = {
   target,
+  credentials,
   request: request.request,
   api: request.api,
   apiAll: request.apiAll,

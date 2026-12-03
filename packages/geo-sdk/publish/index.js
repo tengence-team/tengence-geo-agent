@@ -40,6 +40,7 @@ const fs = require('fs');
 const path = require('path');
 
 const promote = require('./promote');
+const wpCreds = require('../wp/credentials');
 
 /** Max tags per article (was taxonomy.yaml rules.max_tags_per_article; now a constant) */
 const MAX_TAGS_PER_ARTICLE = 3;
@@ -681,6 +682,15 @@ async function findExistingPost(slug) {
 async function publishArticle(connection, articleId, options = {}) {
   const s = getState();
   if (options.log) s.logger = options.log;
+  // Prefer the DB channel credentials; fall back to the site .env when the row is absent.
+  await wpCreds.prime(connection, s.SITE.siteKey);
+  const wc = wpCreds.syncResolve(s.SITE.siteKey);
+  s.CONFIG.wp = {
+    url: wc.endpoint,
+    apiUrl: `${(wc.apiUrl || '').replace(/\/$/, '')}/wp/v2`,
+    username: wc.username,
+    password: wc.password,
+  };
   const { status = 'draft', force = false, dryRun = false, skipDuplicateCheck = false, featuredMedia = null, translationGroup = null } = options;
 
   s.logger(`\n========================================`);

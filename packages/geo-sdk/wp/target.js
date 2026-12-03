@@ -2,13 +2,13 @@
  * WordPress endpoint & credential resolution (the only entry of the wp domain)
  * ============================================================================
  * Consolidation note (batch B): pre-refactor, the `apiUrl` and the `Basic` auth
- * header were assembled in 4 places:
- *   - publish-from-db.js   CONFIG.wp + AUTH_HEADER
- *   - wp/media.js          resolveWpUploadTarget()
- *   - taxonomy.js          authHeader()
- *   - wordpress-update-article.py create_auth_header()
- * Now resolved by this module only; everything is read from sites/<site>/.env
- * (injected into process.env by loadSite), no hard-coding, no plaintext fallback.
+ * header were assembled in 4 places; now resolved by this module only.
+ *
+ * Credential source (2026-12-04): the WP channel row in `tengence_geo_channels`
+ * is the preferred source (encrypted credentials envelope + config JSON). When
+ * the DB row is absent or the channel has not been primed yet, resolution falls
+ * back to the site `.env` (WP_URL / WP_USERNAME / WP_PASSWORD) as a transitional
+ * fallback. See `wp/credentials.js` for the resolution order.
  *
  * Usage:
  *   const { wpTarget } = require('../wp/target');
@@ -17,6 +17,7 @@
  */
 
 const { loadSite } = require('../site/config');
+const creds = require('./credentials');
 
 /**
  * Resolve the WP API target
@@ -25,30 +26,27 @@ const { loadSite } = require('../site/config');
  *   to the `tengence` default, which does not exist in a multi-site workspace.
  *   Omitting it keeps the previous behavior exactly (geo-cli bins pass --site).
  * @returns {{siteKey:string, wpUrl:string, wpApiUrl:string, apiUrl:string, authHeader:string}}
- * @throws when WP_URL / WP_USERNAME / WP_PASSWORD are missing (no fallback)
+ * @throws when endpoint / username / password are missing (no plaintext fallback)
  */
 function wpTarget(siteKey) {
   const SITE = siteKey ? loadSite(siteKey) : loadSite();
-  // Site-scoped first: a long-lived MCP process serves many sites, and loadSite()
-  // never overwrites already-set process.env values, so reading process.env here
-  // would silently keep credentials of whichever site was loaded first.
-  const env = SITE.env || {};
-  const username = env.WP_USERNAME;
-  const password = env.WP_PASSWORD;
-  const wpUrl = env.WP_URL || '';
+  const c = creds.syncResolve(SITE.siteKey);
+  const username = c.username;
+  const password = c.password;
+  const wpUrl = c.endpoint || '';
 
   if (!username || !password) {
     throw new Error(
-      `Missing WordPress credentials: set WP_USERNAME / WP_PASSWORD in sites/${SITE.siteKey}/.env`
+      `Missing WordPress credentials: store the wordpress-main channel in the DB, or set WP_USERNAME / WP_PASSWORD in sites/${SITE.siteKey}/.env`
     );
   }
   if (!wpUrl) {
     throw new Error(
-      `Missing WordPress endpoint: set WP_URL (and optionally WP_API_URL) in sites/${SITE.siteKey}/.env`
+      `Missing WordPress endpoint: set the channel endpoint in the DB, or WP_URL (and optionally WP_API_URL) in sites/${SITE.siteKey}/.env`
     );
   }
 
-  const wpApiUrl = env.WP_API_URL || `${wpUrl}/wp-json`;
+  const wpApiUrl = c.apiUrl || `${wpUrl}/wp-json`;
   return {
     siteKey: SITE.siteKey,
     wpUrl,

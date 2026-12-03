@@ -26,6 +26,7 @@ const http = require('http');
 const https = require('https');
 const dns = require('dns');
 const { wpTarget } = require('./target');
+const creds = require('./credentials');
 const { loadSite } = require('../site/config');
 
 /**
@@ -78,7 +79,10 @@ function request(url, options = {}) {
     siteKey,
   } = options;
 
-  return resolveOriginIp(siteKey).then((originIp) => new Promise((resolve, reject) => {
+  return creds
+    .prime(null, siteKey)
+    .then(() => resolveOriginIp(siteKey))
+    .then((originIp) => new Promise((resolve, reject) => {
     let target;
     try {
       target = new URL(url);
@@ -163,6 +167,7 @@ function request(url, options = {}) {
  */
 async function api(endpoint, options = {}) {
   const { method = 'GET', body = null, auth = true, timeout = 60000, headers = {}, siteKey } = options;
+  await creds.prime(null, siteKey);
   const { apiUrl } = wpTarget(siteKey);
   const res = await request(`${apiUrl}${endpoint}`, {
     method,
@@ -189,6 +194,7 @@ async function api(endpoint, options = {}) {
  */
 async function apiAll(resource, params = {}, options = {}) {
   const { auth = true, timeout = 60000, siteKey } = options;
+  await creds.prime(null, siteKey);
   const rows = [];
   let page = 1;
   while (true) {

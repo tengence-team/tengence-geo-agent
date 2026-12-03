@@ -22,6 +22,7 @@
 
 const { loadSite } = require('../site/config');
 const { request } = require('./request');
+const creds = require('./credentials');
 
 /**
  * Resolve the plugin API target
@@ -35,8 +36,11 @@ function pluginTarget(siteKey) {
   const env = SITE.env || {};
   const siteId = env.TENGENCE_SITE_ID;
   const secret = env.TENGENCE_SECRET;
-  const wpUrl = env.WP_URL || '';
-  const wpApiUrl = env.WP_API_URL || `${wpUrl}/wp-json`;
+  // Endpoint follows the resolved WP channel (DB-first, env fallback); plugin
+  // credentials (siteId/secret) stay in .env for this slice.
+  const c = creds.syncResolve(SITE.siteKey);
+  const wpUrl = c.endpoint || '';
+  const wpApiUrl = c.apiUrl || `${wpUrl}/wp-json`;
 
   if (!siteId || !secret) {
     throw new Error(
