@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Agent model wiring (geo-mcp/agent/model)
+ * Agent model wiring (geo-orchestrator/model)
  * ============================================================================
  * Resolves an OpenAI-compatible provider (reusing the geo-sdk llm/provider
  * registry) and installs it as the @openai/agents default model provider.
@@ -16,12 +16,12 @@ const { PROVIDERS, modelOf } = require('@tengence/geo-sdk/llm/providers');
 
 /**
  * Resolve a provider's runtime model config from the environment.
- * @param {string} providerKey provider registry key (e.g. 'qwen', 'zhipu')
+ * @param {string} providerKey provider registry key (e.g. 'deepseek', 'zhipu')
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {{providerKey:string,label:string,apiKey:string,model:string,
  *   baseUrl:string,maxTokens:number,temperature:number,timeoutMs:number}}
  */
-function resolveModelConfig(providerKey = 'qwen', env = process.env) {
+function resolveModelConfig(providerKey = 'deepseek', env = process.env) {
   const provider = PROVIDERS[providerKey];
   if (!provider) {
     throw new Error(`unknown provider: ${providerKey} (known: ${Object.keys(PROVIDERS).join(', ')})`);

@@ -1,10 +1,10 @@
 'use strict';
 /**
- * Agent construction and run wrapper (geo-mcp/agent/agent)
+ * Agent construction and run wrapper (geo-orchestrator/agent)
  * ============================================================================
  * Thin facade over the @openai/agents Agent + Runner. The loop itself
  * (response → tool call → result fed back → continue until final output or
- * maxTurns) is provided by the SDK; this file only wires instructions, tools,
+ * max-turns) is provided by the SDK; this file only wires instructions, tools,
  * model name and settings, then runs a single non-streaming pass.
  * ============================================================================
  */
@@ -19,7 +19,7 @@ const { Agent, run } = require('@openai/agents');
  * @param {object} opts.modelSettings temperature / maxTokens / timeoutMs
  * @param {string} [opts.name]
  */
-function createAgent({ instructions, tools, modelName, modelSettings, name = 'geo-write-loop' }) {
+function createAgent({ instructions, tools, modelName, modelSettings, name = 'geo-loop' }) {
   return new Agent({
     name,
     instructions,

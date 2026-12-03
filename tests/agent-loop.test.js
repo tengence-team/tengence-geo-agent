@@ -6,8 +6,9 @@
  *   - write    : drafting / ingest / gate tools + local inbox readers only
  *   - diagnose : read-only diagnose_site + report_write only
  *
- * Changing the whitelist or the diagnose/write boundary requires changing the
- * expectations here first.
+ * Tool definitions are selected by the MCP adapter from the registry; the
+ * orchestrator wraps/assembles them. Changing the whitelist or the
+ * diagnose/write boundary requires changing the expectations here first.
  *
  *   npm test
  * ============================================================================
@@ -21,19 +22,17 @@ process.env.TENGENCE_GEO_HOME = process.env.TENGENCE_GEO_HOME || '/tmp/geo-agent
 process.env.SITES_ROOT = process.env.SITES_ROOT || '/tmp/geo-agent-test/sites';
 process.env.DB_DRIVER = 'sqlite';
 
-const {
-  WRITE_TOOLS,
-  DIAGNOSE_TOOLS,
-  buildFunctionTools,
-  buildInstructions,
-} = require('../packages/geo-mcp/agent');
+const orchestrator = require('@tengence/geo-orchestrator');
+const { selectToolDefs } = require('../packages/geo-mcp/agent/adapter');
+
+const { WRITE_TOOLS, DIAGNOSE_TOOLS, assembleTools, buildInstructions } = orchestrator;
 
 function toolNames(tools) {
   return tools.map((t) => t.name);
 }
 
 test('write mode: whitelist = drafting/ingest/gate tools + local readers', () => {
-  const names = toolNames(buildFunctionTools('write'));
+  const names = toolNames(assembleTools(selectToolDefs('write'), 'write'));
   for (const tool of WRITE_TOOLS) assert.ok(names.includes(tool), `missing ${tool}`);
   assert.ok(names.includes('research_brief_read'));
   assert.ok(names.includes('article_body_read'));
@@ -43,7 +42,7 @@ test('write mode: whitelist = drafting/ingest/gate tools + local readers', () =>
 });
 
 test('diagnose mode: whitelist = diagnose_site + report_write only', () => {
-  const names = toolNames(buildFunctionTools('diagnose'));
+  const names = toolNames(assembleTools(selectToolDefs('diagnose'), 'diagnose'));
   assert.deepEqual(names.sort(), [...DIAGNOSE_TOOLS].sort());
   // No drafting, ingest, gate or local inbox reader in the diagnose loop.
   for (const tool of WRITE_TOOLS) assert.ok(!names.includes(tool), `diagnose loop must not mount ${tool}`);

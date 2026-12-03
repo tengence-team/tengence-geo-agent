@@ -32,6 +32,7 @@
     "tengence-geo-taxonomy": "packages/geo-cli/bin/taxonomy.js",
     "tengence-geo-mcp": "packages/geo-mcp/bin/geo-mcp.js",
     "tengence-geo-mcp-http": "packages/geo-mcp/bin/geo-mcp-http.js",
+    "tengence-geo-http": "packages/geo-http/bin/geo-http.js",
     "tengence-geo-agent": "apps/agent/launcher.js",
     "tengence-geo-content": "packages/geo-cli/bin/content.js"
   },
@@ -49,6 +50,8 @@
     "@tengence/geo-sdk",
     "@tengence/geo-cli",
     "@tengence/geo-mcp",
+    "@tengence/geo-orchestrator",
+    "@tengence/geo-http",
     "@tengence/geo-agent"
   ],
   "scripts": {
@@ -60,6 +63,7 @@
     "geo:cli:db-init": "node packages/geo-cli/bin/db-init.js",
     "geo:mcp": "node packages/geo-mcp/bin/geo-mcp.js",
     "geo:mcp-http": "node packages/geo-mcp/bin/geo-mcp-http.js",
+    "geo:http": "node packages/geo-http/bin/geo-http.js",
     "geo:agent": "node apps/agent/launcher.js"
   },
   "engines": {

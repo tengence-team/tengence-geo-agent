@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Closed-loop instructions (geo-mcp/agent/prompts)
+ * Closed-loop instructions (geo-orchestrator/prompts)
  * ============================================================================
  * System-prompt builders for the local loop:
  *   - diagnose: probe one target URL (read-only) and write a Chinese Markdown report.
@@ -93,7 +93,7 @@ function buildInstructions({ mode, lang, type, topic, slug, site, url }) {
     '1. Call site_status to confirm the bound site.',
     '2. Call article_draft(type, topic) to load the T1–T7 skeleton, the research-brief template and the writing standard. Follow its front-matter and block requirements exactly.',
     '3. Call research_brief_read(slug, lang="zh-hans"). This brief is the ONLY source of facts, figures and citation URLs. Never invent a source, statistic or link. If the tool returns "not found", stop and report that instead of guessing.',
-    '4. Write the Simplified-Chinese Markdown body to the draft standard: front-matter SEO fields (title, focus keyword, keywords, meta_description 165–175 Chinese chars), featured_image, a "> **摘要**：" blockquote, Key Takeaways, FAQ (bold question + A: answer), and a 数据来源 block; reach the type\'s Chinese-character floor; every citation URL must appear in the brief.',
+    '4. Write the Simplified-Chinese Markdown body to the draft standard: front-matter SEO fields (title, focus_keyword, keywords, meta_description 165–175 Chinese chars), featured_image, a "> **摘要**：" blockquote, Key Takeaways, FAQ (bold question + A: answer), and a 数据来源 block; reach the type\'s Chinese-character floor; every citation URL must appear in the brief.',
     '5. Ingest the body once with article_ingest(body=<Chinese Markdown>, slug).',
     '6. Immediately after article_ingest returns, call check_article(slug, lang="zh-hans"). This gate call is mandatory: you MUST NOT output a final report, and you MUST NOT call article_ingest again, before check_article has returned its gate report.',
     '7. Read every failing hard-gate row in the check_article report. Fix the exact defect named, then article_ingest again, then check_article again. Repeat the ingest → check cycle until the hard gates pass or the turn limit is reached. Re-ingesting without a fresh check_article report is a loop violation.',

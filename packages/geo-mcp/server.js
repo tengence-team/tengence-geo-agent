@@ -20,6 +20,7 @@ const { tools, TOOL_GROUPS, LONG_TOOLS } = require('./tools/registry');
 const { prompts } = require('./tools/prompts');
 const { fixedResources, resourceTemplates } = require('./tools/resources');
 const tasks = require('./tools/tasks');
+const { registerLoopTool } = require('./agent/loop-tool');
 const { z } = require('zod');
 
 /**
@@ -160,6 +161,8 @@ async function buildServer() {
       }
     );
   }
+
+  registerLoopTool(server, tasks);
 
   for (const p of prompts) {
     server.registerPrompt(
