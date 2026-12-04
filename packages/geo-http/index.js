@@ -6,10 +6,10 @@
  * The tool-definition source is injected via `deps.toolDefsFor(mode)` so this
  * package stays free of the MCP registry; the bin entry wires it to the adapter.
  *
- *   GET  /api/health
- *   POST /api/agent/runs
- *   GET  /api/agent/runs/:taskId
- *   GET  /api/agent/runs/:taskId/events  (SSE)
+ *   GET  /api/health                 (internal liveness probe, not exposed)
+ *   POST /geo/runs
+ *   GET  /geo/runs/:taskId
+ *   GET  /geo/runs/:taskId/events  (SSE)
  * ============================================================================
  */
 

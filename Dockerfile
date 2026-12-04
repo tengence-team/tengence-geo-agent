@@ -30,8 +30,8 @@ RUN addgroup --system --gid 1001 nodejs && \
     mkdir -p /var/data /var/logs && chown -R geo:nodejs /app /var/data /var/logs
 USER geo
 
-# 端口（HTTP/BFF 入口：/api/agent/runs + SSE + /api/health）+ 状态卷
-EXPOSE 8788
+# 端口（HTTP/BFF 入口：/geo/runs + SSE + /api/health）+ 状态卷
+EXPOSE 20011
 VOLUME /var/data
 
 # 启动 HTTP/BFF 入口

@@ -45,23 +45,23 @@ test('health probe is open without a token', async () => {
 });
 
 test('protected route rejects missing token', async () => {
-  const { status } = await get('/api/agent/runs/any-id');
+  const { status } = await get('/geo/runs/any-id');
   assert.equal(status, 401);
 });
 
 test('protected route rejects wrong token', async () => {
-  const { status } = await get('/api/agent/runs/any-id', 'nope');
+  const { status } = await get('/geo/runs/any-id', 'nope');
   assert.equal(status, 401);
 });
 
 test('known-token unknown task returns 404', async () => {
-  const { status, body } = await get('/api/agent/runs/does-not-exist', 'route-test-token');
+  const { status, body } = await get('/geo/runs/does-not-exist', 'route-test-token');
   assert.equal(status, 404);
   assert.match(body.error, /not found/);
 });
 
 test('invalid run body returns 400', async () => {
-  const res = await fetch(`${base}/api/agent/runs`, {
+  const res = await fetch(`${base}/geo/runs`, {
     method: 'POST',
     headers: { Authorization: 'Bearer route-test-token', 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode: 'diagnose' }), // missing url

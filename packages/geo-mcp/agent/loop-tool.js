@@ -4,7 +4,7 @@
  * ============================================================================
  * Registers the single `agent_run_loop` tool that triggers a whole orchestrated
  * agent loop through the protocol-neutral geo-orchestrator. This is the MCP
- * surface counterpart to the HTTP/BFF `POST /api/agent/runs` endpoint; both call
+ * surface counterpart to the HTTP/BFF `POST /geo/runs` endpoint; both call
  * the same runner.
  *
  * When the client declares the Tasks extension, the loop is handed to a durable

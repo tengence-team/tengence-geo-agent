@@ -5,10 +5,10 @@
  * Thin BFF facade over the orchestrator. No business rules here: validation,
  * runner, task state and the event bus live in @tengence/geo-orchestrator.
  *
- *   GET  /api/health                 liveness probe
- *   POST /api/agent/runs             submit a loop run → task handle
- *   GET  /api/agent/runs/:taskId    task snapshot (status/progress/result/error)
- *   GET  /api/agent/runs/:taskId/events  SSE stream of loop events
+ *   GET  /api/health                 liveness probe (internal, not exposed)
+ *   POST /geo/runs                   submit a loop run → task handle
+ *   GET  /geo/runs/:taskId           task snapshot (status/progress/result/error)
+ *   GET  /geo/runs/:taskId/events    SSE stream of loop events
  * ============================================================================
  */
 
@@ -37,9 +37,9 @@ function readBody(req) {
   });
 }
 
-/** Match "/api/agent/runs/:taskId" and optional suffix ("/events"). */
+/** Match "/geo/runs/:taskId" and optional suffix ("/events"). */
 function matchRunPath(pathname) {
-  const m = pathname.match(/^\/api\/agent\/runs\/([^/]+)(\/events)?\/?$/);
+  const m = pathname.match(/^\/geo\/runs\/([^/]+)(\/events)?\/?$/);
   if (!m) return null;
   return { taskId: decodeURIComponent(m[1]), events: !!m[2] };
 }
@@ -59,7 +59,7 @@ function createHandler(deps) {
       return sendJson(res, 200, { ok: true, status: 'UP', service: 'tengence-geo-http', version: require('./package.json').version });
     }
 
-    if (req.method === 'POST' && pathname === '/api/agent/runs') {
+    if (req.method === 'POST' && pathname === '/geo/runs') {
       let body;
       try {
         body = await readBody(req);
