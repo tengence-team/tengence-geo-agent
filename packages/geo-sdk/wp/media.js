@@ -27,11 +27,12 @@ const { wpTarget } = require('./target');
 /**
  * Resolve the WP upload target (apiUrl + Basic Auth header)
  * Consistent with publish-from-db.js: apiUrl = <WP_API_URL>/wp/v2
+ * @param {string} [siteKey] explicit site key for in-process MCP calls
  * @returns {{apiUrl:string, AUTH_HEADER:string}}
  */
-function resolveWpUploadTarget() {
+function resolveWpUploadTarget(siteKey) {
   // loadSite injects sites/<site>/.env into process.env (only when unset)
-  const { apiUrl, authHeader } = wpTarget();
+  const { apiUrl, authHeader } = wpTarget(siteKey);
   return { apiUrl, AUTH_HEADER: authHeader };
 }
 
@@ -62,7 +63,7 @@ async function getMedia(mediaId, opts = {}) {
 /**
  * Upload a local image to the WordPress media library
  * @param {string} localPath absolute path of the local image
- * @param {{alt?:string, title?:string, filename?:string, caption?:string, description?:string}} [opts]
+ * @param {{alt?:string, title?:string, filename?:string, caption?:string, description?:string, siteKey?:string}} [opts]
  *   filename — the file name stored in WP (and therefore in the URL). Callers that
  *   care about image SEO pass a normalised, descriptive ASCII name; when omitted the
  *   local basename is used (legacy behaviour).
@@ -72,8 +73,8 @@ async function uploadMedia(localPath, opts = {}) {
   if (!fs.existsSync(localPath)) {
     throw new Error(`Local image does not exist: ${localPath}`);
   }
-  const { alt = '', title = '', filename = '', caption = '', description = '' } = opts;
-  const { apiUrl, AUTH_HEADER } = resolveWpUploadTarget();
+  const { alt = '', title = '', filename = '', caption = '', description = '', siteKey } = opts;
+  const { apiUrl, AUTH_HEADER } = resolveWpUploadTarget(siteKey);
 
   const form = new FormData();
   const streamOpts = filename ? { filename } : undefined;
@@ -146,7 +147,7 @@ const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
  * + optional filename, nothing else.
  *
  * @param {string} localPath
- * @param {{alt:string, title:string, filename?:string}} opts
+ * @param {{alt:string, title:string, filename?:string, siteKey?:string}} opts
  * @returns {Promise<{media_id:number, url:string, url_path:string, filename:string, title:string, alt:string}>}
  */
 async function uploadMediaWithMeta(localPath, opts = {}) {
@@ -167,7 +168,7 @@ async function uploadMediaWithMeta(localPath, opts = {}) {
   const tmpPath = path.join(tmpDir, filename);
   try {
     fs.copyFileSync(localPath, tmpPath);
-    const res = await uploadMedia(tmpPath, { alt, title, filename });
+    const res = await uploadMedia(tmpPath, { alt, title, filename, siteKey: opts.siteKey });
     if (!res || !res.id || !res.source_url) throw new Error('Upload returned no media id / source_url');
     let urlPath = '';
     try { urlPath = new URL(res.source_url).pathname; } catch (e) {}

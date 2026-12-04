@@ -1083,13 +1083,14 @@ const tools = [
       filename: z.string().optional().describe('normalised filename, e.g. tengence-docs-quickstart-step1-workbench-zh-hans.png; when omitted a normalised local basename is used'),
     }).passthrough(),
     async run(args) {
-      withSite(args);
+      const S = withSite(args);
       if (!args.path) return fail(new Error('content_media_upload requires path'));
       if (!args.alt || !args.title) return fail(new Error('content_media_upload requires alt and title'));
       const result = await t.wp.media.uploadMediaWithMeta(args.path, {
         alt: args.alt,
         title: args.title,
         filename: args.filename,
+        siteKey: S.siteKey,
       });
       return ok(result);
     },
