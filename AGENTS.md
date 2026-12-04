@@ -159,6 +159,16 @@ Full rubric lives in `packages/geo-sdk/standards/article-writing-standards.md`
   (file in `<site>/data/inbox/<lang>/<slug>.md`, YAML front matter per
   `standards/translation-standards.md` §10).
 
+## 7.5 主密钥 `GEO_SECRET_KEY`（渠道凭据加密，2026-12-04 落地）
+
+- **用途**：`channels.credentials` 信封 AES-256-GCM 加密的全局主密钥。全局一把，不按站点/租户派生；**不入业务库、不进 git、不回显日志**。
+- **读取来源**：仅 `process.env.GEO_SECRET_KEY`（`packages/geo-sdk/db/crypto.js`）。本地由 SDK 顶层 bootstrap 从内部根 `.env` 注入（`$TENGENCE_GEO_HOME/.env`，默认 `~/.tengence/geo-mcp/.env`）；已有进程环境变量优先，文件不覆盖。
+- **本地配置**：写内部根 `.env`（**不放站点 `.env`**），文件权限 `0600`。生成：`npm run geo:keygen generate`；校验/比对指纹：`npm run geo:keygen check`（指纹 = SHA-256 前 8 位，不打印明文）。
+- **部署配置**：预发 `.env.staging`、生产 `.env.prod`，经 compose `environment` 同名透传 `GEO_SECRET_KEY`。开发与预发共用同一把；生产单独一把、不复用。
+- **格式**：64 位 hex（AES-256，32 字节）；亦接受 32 字节 base64 / 32 字符 UTF-8。
+- **轮换限制**：当前信封无密钥版本号；换密钥后旧信封无法解密，需重加密全表。HKDF 租户派生、外部 KMS、自动轮换属 P2，本轮不做。
+- **相关代码**：`packages/geo-sdk/env.js`（内部根 env 加载）、`packages/geo-sdk/db/crypto.js`、`packages/geo-cli/bin/db-keygen.js`；测试 `tests/secret-key-bootstrap.test.js`。
+
 ## 8. Release & Distribution（2026-10-07 起，按此执行，勿再探索）
 
 发布形态：**根单包 `tengence-geo-agent`**（bundle 四个 @tengence/* workspace 包）；已不用四包分开发。

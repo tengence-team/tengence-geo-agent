@@ -64,7 +64,8 @@
     "geo:mcp": "node packages/geo-mcp/bin/geo-mcp.js",
     "geo:mcp-http": "node packages/geo-mcp/bin/geo-mcp-http.js",
     "geo:http": "node packages/geo-http/bin/geo-http.js",
-    "geo:agent": "node apps/agent/launcher.js"
+    "geo:agent": "node apps/agent/launcher.js",
+    "geo:keygen": "node packages/geo-cli/bin/db-keygen.js"
   },
   "engines": {
     "node": ">=20"

@@ -36,7 +36,9 @@ function resolveKey() {
   if (!secret) {
     throw new Error(
       `[geo-sdk] ${KEY_ENV} is not set; channel credentials are encrypted at rest and require a master key. ` +
-        `Set ${KEY_ENV} (32 bytes, hex/base64/utf8) before persisting or reading credentials.`
+        `Set ${KEY_ENV} (32 bytes; 64-char hex / base64 / 32-char UTF-8). ` +
+        `Generate one with \`npm run geo:keygen generate\`; locally place it in the internal-root .env, ` +
+        `in staging/prod inject it via the environment.`
     );
   }
   let key;
@@ -51,11 +53,17 @@ function resolveKey() {
   if (key.length !== 32) {
     throw new Error(
       `[geo-sdk] ${KEY_ENV} must resolve to 32 bytes for AES-256 (got ${key.length} bytes). ` +
-        `Provide a 64-char hex, a 32-byte base64, or a 32-char UTF-8 secret.`
+        `Provide a 64-char hex, a 32-byte base64, or a 32-char UTF-8 secret; ` +
+        `generate a valid 64-char hex with \`npm run geo:keygen generate\`.`
     );
   }
   _keyCache = key;
   return key;
+}
+
+/** Clear the cached key (test isolation; not part of the public encryption API). */
+function resetKeyCache() {
+  _keyCache = null;
 }
 
 /**
@@ -122,4 +130,4 @@ function isEncrypted(value) {
   }
 }
 
-module.exports = { KEY_ENV, ALG, encrypt, decrypt, isEncrypted, resolveKey };
+module.exports = { KEY_ENV, ALG, encrypt, decrypt, isEncrypted, resolveKey, resetKeyCache };

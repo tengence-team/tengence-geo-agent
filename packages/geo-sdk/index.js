@@ -33,6 +33,10 @@
 
 const api = {};
 
+// Bootstrap: load the internal-root .env (service-level secrets, e.g. GEO_SECRET_KEY)
+// before any lazy domain resolves. Existing process.env vars are never overwritten.
+require('./env').loadInternalEnv();
+
 /**
  * Define a lazy read-only property: runs the loader on first read and caches the result
  */
@@ -56,6 +60,7 @@ function lazy(name, loader) {
 lazy('site', () => require('./site'));
 lazy('workspace', () => require('./site/workspace'));
 lazy('paths', () => require('./paths'));
+lazy('env', () => require('./env'));
 lazy('db', () => require('./db'));
 lazy('plan', () => require('./plan'));
 lazy('articleState', () => require('./article-state'));
