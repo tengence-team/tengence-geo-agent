@@ -36,7 +36,7 @@
 const registry = require('./registry');
 
 /** Platforms the sanitizer is wired into (Mode A exits that hit the hard gate). */
-const SANITIZE_PLATFORMS = ['juejin', 'csdn', 'aliyun', 'tencent'];
+const SANITIZE_PLATFORMS = ['juejin', 'csdn', 'aliyun', 'tencent', 'devto'];
 
 const FENCE_RE = /^\s*(```+|~~~+)/;
 const HEADING_RE = /^(#{1,6})\s+(.*)$/;
