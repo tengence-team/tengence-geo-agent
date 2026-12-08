@@ -45,6 +45,8 @@ const {
   ctaPipeIssues,
 } = require('../content/md');
 const { checkTagSemantics } = require('./tag-semantics');
+// meta_description band fitting (same function the WP publish exit uses)
+const { fitMetaDescription } = require('../content/meta');
 
 // ===== substantive-content metrics (G17-4/5/6, 2026-11-04) =====
 // Pure functions (no DB, no site) so the gate rules are unit-testable and the
@@ -411,6 +413,22 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
   // file fallback path)
   const fmSeo = (fm && fm.seo && typeof fm.seo === 'object') ? fm.seo : {};
   const seo = Object.keys(fmSeo).length ? fmSeo : (dbArticle ? parseJson(dbArticle.seo, {}) : (meta.seo || {}));
+  // 2026-12-08 — 闸门测「实际会发出去的那份描述」：WP 发布出口（buildSeoGeoMeta）会在
+  // 上线前用 fitMetaDescription 把 meta_description 按语言带确定性补足/截断，DB 里却
+  // 还是原始值，于是已上线的稿子（线上描述在带内）仍被判 "meta_description chars"。
+  // 这里对原始描述套同一套 fit（只用本文 ai_summary / keywords 补足，不臆造事实），
+  // 只影响闸门判定与渠道变体的 description，DB/原文一律不动。
+  const fittedDesc = (seo && seo.meta_description)
+    ? fitMetaDescription(
+        seo.meta_description,
+        LANG,
+        [
+          (fm && fm.geo && fm.geo.ai_summary) || '',
+          Array.isArray(seo.keywords) ? seo.keywords.join(' ') : '',
+        ].filter(Boolean).join(' ')
+      )
+    : '';
+  seo.meta_description = fittedDesc || seo.meta_description || '';
   const mdl = (seo.meta_description || '').length;
   const hasSeoTitle = Boolean((seo.title || '').trim());
   // primary keyword: plan.focus_keyword is authoritative (the articles column
