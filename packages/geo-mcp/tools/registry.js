@@ -156,6 +156,23 @@ function resolveSiteKey(args) {
   throw new Error(`Multiple sites exist in this workspace; pass an explicit "site": ${sites.join(', ')}`);
 }
 
+/**
+ * Apply the resolved site's `.env` snapshot onto the long-lived process env.
+ * The MCP server is a single process serving several tenants: an earlier call may
+ * have left process.env (APP_ID, WP_URL, WP_API_URL, WP_USERNAME/PASSWORD,
+ * TENGENCE_SITE_ID/SECRET, DB_*, …) pinned to another site. SDK modules read
+ * these straight from process.env, and loadEnvFile never overwrites an already
+ * present key, so a stale value cannot be cleared by loading the next site. At
+ * the MCP tool boundary we therefore re-apply the resolved site's own snapshot,
+ * overwriting those site-scoped keys. SDK-level callers keep their own env pin.
+ */
+function bindSiteEnv(S) {
+  if (!S || !S.env) return;
+  for (const [k, v] of Object.entries(S.env)) {
+    process.env[k] = v;
+  }
+}
+
 /** Site context: loadSite(<resolved key>).
  * Bootstrap: when the requested key does not exist yet, it is auto-initialized
  * (same philosophy as the DB — "created on first use"); args.url supplies the
@@ -165,13 +182,19 @@ function withSite(args) {
   useWorkspace(args);
   const key = resolveSiteKey(args);
   try {
-    return t.site.loadSite(key, { domain: key });
+    const S = t.site.loadSite(key, { domain: key });
+    bindSiteEnv(S);
+    return S;
   } catch (e) {
     if (args.url) {
       const { key: k, domain } = t.site.siteKeyFromUrl(args.url);
-      return t.site.loadSite(k, { autoInit: true, domain });
+      const S = t.site.loadSite(k, { autoInit: true, domain });
+      bindSiteEnv(S);
+      return S;
     }
-    return t.site.loadSite(key, { autoInit: true, domain: key });
+    const S = t.site.loadSite(key, { autoInit: true, domain: key });
+    bindSiteEnv(S);
+    return S;
   }
 }
 
@@ -179,6 +202,52 @@ function withSite(args) {
 function cliSite(args) {
   useWorkspace(args);
   return resolveSiteKey(args);
+}
+
+/**
+ * Parse the `--site <key>` / `--site=<key>` from CLI argv and load that site's
+ * env snapshot. Spawned CLI children inherit the parent process env, so a stale
+ * long-lived global (APP_ID, WP_URL, …) would leak into the child; the site
+ * `.env` cannot override an already-present key (loadEnvFile respects existing
+ * process.env), so the child must receive the bound site's snapshot explicitly.
+ * @returns {{ appId?: string, env?: Object }}
+ */
+function siteInfoFromArgv(argv) {
+  try {
+    let key;
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === '--site' && argv[i + 1] && !argv[i + 1].startsWith('--')) {
+        key = argv[i + 1];
+        break;
+      }
+      if (a.startsWith('--site=')) {
+        key = a.slice('--site='.length);
+        break;
+      }
+    }
+    if (!key) return {};
+    const S = t.site.loadSite(key);
+    return { appId: S.env.APP_ID || undefined, env: S.env };
+  } catch (_) {
+    return {};
+  }
+}
+
+/**
+ * Build the child-process env: inherited env + bound workspace + the target
+ * site's own env snapshot (overwriting any stale inherited tenant vars), then
+ * caller-provided overrides.
+ */
+function cliChildEnv(argv, extraEnv) {
+  const sitesRoot = t.site.SITES_ROOT;
+  const { env: siteEnv } = siteInfoFromArgv(argv);
+  return {
+    ...process.env,
+    ...(sitesRoot ? { SITES_ROOT: sitesRoot } : {}),
+    ...(siteEnv || {}),
+    ...(extraEnv || {}),
+  };
 }
 
 /** Uniformly wrap a result as MCP text content (JSON string, indent=2) */
@@ -214,11 +283,10 @@ function fail(err) {
 // dead and tripped the client's per-request timeout. Use this for long CLIs.
 function runCliAsync(binName, args, opts = {}) {
   const binPath = require.resolve(`@tengence/geo-cli/bin/${binName}.js`);
-  const sitesRoot = t.site.SITES_ROOT;
   return new Promise((resolve) => {
     const { spawn } = require('node:child_process');
     const child = spawn(process.execPath, [binPath, ...args], {
-      env: { ...process.env, ...(sitesRoot ? { SITES_ROOT: sitesRoot } : {}), ...opts.env },
+      env: cliChildEnv(args, opts.env),
     });
     let stdout = '';
     let stderr = '';
@@ -238,13 +306,13 @@ function runCliAsync(binName, args, opts = {}) {
 
 function runCli(binName, args, opts = {}) {
   const binPath = require.resolve(`@tengence/geo-cli/bin/${binName}.js`);
-  // Propagate the bound workspace to the child process: geo-cli resolves the site
-  // through SITES_ROOT (site/config.js) and an in-process setSitesRoot is invisible
-  // to a spawned child, so without this every site-dependent CLI starts unbound.
-  const sitesRoot = t.site.SITES_ROOT;
+  // Propagate the bound workspace + target site app_id to the child process: geo-cli
+  // resolves the site through SITES_ROOT (site/config.js) and an in-process
+  // setSitesRoot is invisible to a spawned child, so without this every site-dependent
+  // CLI starts unbound; the child must also receive its own APP_ID (see cliChildEnv).
   const res = spawnSync(process.execPath, [binPath, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, ...(sitesRoot ? { SITES_ROOT: sitesRoot } : {}), ...opts.env },
+    env: cliChildEnv(args, opts.env),
     timeout: opts.timeout || 300000,
     maxBuffer: 16 * 1024 * 1024,
   });
@@ -424,7 +492,7 @@ const tools = [
           return {
             key,
             domain: (s.site && s.site.site && s.site.site.domain) || '',
-            app_id: t.db.appId.normalizeAppId(process.env.APP_ID || s.env.APP_ID || 'tengence'),
+            app_id: t.db.appId.normalizeAppId(s.env.APP_ID || process.env.APP_ID || 'tengence'),
             driver: t.db.driver(),
           };
         } catch (e) {
