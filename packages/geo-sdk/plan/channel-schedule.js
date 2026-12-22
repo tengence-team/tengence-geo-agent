@@ -40,8 +40,8 @@ const repo = require('../db/channel-schedule');
 const { withConn } = require('../db/connection');
 const channel = require('./channel'); // nextDue / recordWechatIssue / recordPublish
 
-/** Default tenant: process-level APP_ID env var (default 1). */
-const DEFAULT_APP_ID = () => Number(process.env.APP_ID || 1);
+/** Default tenant: APP_ID env var (string slug). */
+const DEFAULT_APP_ID = () => require('../db/app-id').normalizeAppId(process.env.APP_ID);
 
 /**
  * Collect the REAL per-article failure reasons from a publishToChannel result so the
@@ -164,7 +164,7 @@ async function del(key, { appId = DEFAULT_APP_ID() } = {}) {
  *   dryRun   default false: publish for real; true prints the plan, no external
  *            calls, no channel_plan writes, no last_run_at stamp
  *   siteKey  site key passed to the publish pipeline (default: readSiteArg())
- *   appId    tenant id (default 1)
+ *   appId    tenant slug (string)
  * @returns {Promise<object>} report:
  *   { ok, now, checked, due, results: [{platform, publish_time, status, detail}], skipped_today }
  */
@@ -291,7 +291,7 @@ async function publishDue({ now = new Date(), dryRun = false, siteKey, appId = D
                 // 阶段被一篇坏封面拖崩（实测：ai-marketing 无封面 → 整期报错）。
                 let cover = '';
                 await t.db.withConn(async (conn) => {
-                  const d = await t.db.articles.getDetail(conn, process.env.APP_ID || '1', slug, 'zh-hans');
+                  const d = await t.db.articles.getDetail(conn, process.env.APP_ID || 'tengence', slug, 'zh-hans');
                   cover = (d && d.featured_image) || '';
                 });
                 const probe = await t.syndicate.wechat.probeCoverUrl(cover);
@@ -463,7 +463,17 @@ async function publishDue({ now = new Date(), dryRun = false, siteKey, appId = D
               : null;
           // r.published is the platform's own answer (juejin/csdn = !asDraft,
           // devto true since 2026-10-12 = live publish) — it wins over wentLive.
-          const status = !r.ok ? 'failed' : r.published === false ? 'draft' : wentLive && !r.publishGated ? 'published' : 'draft';
+          // tencent: submission accepted but article sits in the platform review queue
+          // (status=0 审核中) → record `reviewing`, not `published`. reviewing is a
+          // dispatched state (nextDue skips it) and reconcile upgrades it to
+          // published/review_failed; recording `published` from a queue row here hits
+          // the failed→published illegal transition and the row stays retryable, so the
+          // ticker re-sends the same article every night instead of advancing.
+          const status = !r.ok
+            ? 'failed'
+            : r.published === false ? 'draft'
+            : r.underReview ? 'reviewing'
+            : wentLive && !r.publishGated ? 'published' : 'draft';
           try {
             await channel.recordPublish({
               platform: s.platform,
