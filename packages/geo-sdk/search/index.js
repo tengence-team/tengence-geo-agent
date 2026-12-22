@@ -17,6 +17,7 @@
  * ============================================================================
  */
 const { loadSite } = require('../site');
+const route = require('../site/route');
 const auth = require('./auth');
 const sitemap = require('./sitemap');
 const inspect = require('./inspect');
@@ -160,7 +161,7 @@ async function collectSampleUrls(site, limit = 50) {
     }
     if (urls.length >= limit) break;
   }
-  const articles = urls.filter((u) => u.includes('/blog/article/'));
+  const articles = urls.filter((u) => route.isArticleUrl(site.siteKey, u));
   return (articles.length ? articles : urls).slice(0, limit);
 }
 

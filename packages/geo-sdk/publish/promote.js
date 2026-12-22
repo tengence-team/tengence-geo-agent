@@ -167,7 +167,9 @@ async function promoteToPublish(deps, opts) {
   }
 
   // 4. confirmed → per-language plan write-back
-  const link = live.link || `https://www.${domain || 'tengence.com'}/blog/article/${slug}/`;
+  const link =
+    live.link ||
+    require('../site/route').buildArticleUrl(siteKey, lang, slug);
   await confirmPlanPublished(plan, { slug, lang, wpPostId: postId, link, log, appId });
 
   // 4.1 articles.status — the OTHER half of the 2026-11-13 drift: promote used to

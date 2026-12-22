@@ -501,6 +501,9 @@ async function repairDeadTargets(opts = {}) {
   const siteKey = opts.site || null;
   const replace = opts.replace && typeof opts.replace === 'object' ? opts.replace : {};
   if (!Object.keys(replace).length) throw new Error('repairDeadTargets requires opts.replace');
+  // Per-site article path prefix (e.g. `resources/article`), falling back to legacy `blog/article`.
+  const prefixSeg =
+    typeof md.routeStaticPrefix === 'function' ? md.routeStaticPrefix(siteKey) : 'blog/article';
 
   let wanted = null;
   if (Array.isArray(opts.slugs) && opts.slugs.length) {
@@ -521,7 +524,7 @@ async function repairDeadTargets(opts = {}) {
     if (wanted && !wanted.some((w) => w.slug === r.slug && (!w.lang || w.lang === lang))) continue;
     const body = String(r.content_longtext || '');
     const hits = Object.keys(replace).filter((dead) =>
-      new RegExp(`blog/article/${dead}(/|[?#"'\\)]|$)`, 'i').test(body)
+      new RegExp(`${prefixSeg}/${dead}(/|[?#"'\\)]|$)`, 'i').test(body)
     );
     if (!hits.length) continue;
 
@@ -541,7 +544,7 @@ async function repairDeadTargets(opts = {}) {
 
     let newBody = body;
     for (const p of plan) {
-      newBody = newBody.replace(new RegExp(`blog/article/${p.dead}(?=/|[?#"'\\)]|$)`, 'gi'), `blog/article/${p.live}`);
+      newBody = newBody.replace(new RegExp(`${prefixSeg}/${p.dead}(?=/|[?#"'\\)]|$)`, 'gi'), `${prefixSeg}/${p.live}`);
     }
     newBody = md.rewriteInternalArticleLinks(newBody, lang, siteKey);
     const verify = md.internalLinkLanguageIssues(newBody, lang, siteKey);
@@ -568,7 +571,7 @@ async function repairDeadTargets(opts = {}) {
           const rawHtml = (post.content && (post.content.raw || post.content.rendered)) || '';
           let newHtml = rawHtml;
           for (const p of plan) {
-            newHtml = newHtml.replace(new RegExp(`blog/article/${p.dead}(?=/|[?#"'\\)]|$)`, 'gi'), `blog/article/${p.live}`);
+            newHtml = newHtml.replace(new RegExp(`${prefixSeg}/${p.dead}(?=/|[?#"'\\)]|$)`, 'gi'), `${prefixSeg}/${p.live}`);
           }
           newHtml = md.rewriteInternalArticleLinks(newHtml, lang, siteKey);
           if (newHtml !== rawHtml) {

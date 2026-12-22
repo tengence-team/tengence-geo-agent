@@ -137,10 +137,12 @@ function parseFaqFromBody(content) {
         .replace(/\s+/g, ' ')
         .trim();
     };
-    for (const b of faqText.split(/\*\*(?:问|問|Q)\d*\s*[：:]/).slice(1)) {
+    for (const raw of faqText.split(/\*\*(?:问|問|Q|F)\d*\s*[：:]/).slice(1)) {
+      // Format B (`**Q:** text`) leaves the closing bold `**` at the part head; strip it.
+      const b = raw.replace(/^\s*\*+/, '');
       const m = b.match(/^\s*([^*]+?)\*\*\s*([\s\S]*)$/);
       if (!m) continue;
-      const question = m[1].trim().replace(/^(?:问|問|Q)\d*\s*[:：]\s*/, '').replace(/[:：]\s*$/, '').trim();
+      const question = m[1].trim().replace(/^(?:问|問|Q|F)\d*\s*[:：]\s*/, '').replace(/[:：]\s*$/, '').trim();
       const answerRaw = m[2].trim();
       if (!question || !answerRaw) continue;
       pairs.push({ question, answer: toPlainAnswer(answerRaw) });
@@ -162,7 +164,7 @@ function parseFaqFromBody(content) {
           flush();
           const q = h3[1]
             .replace(/\*\*/g, '')
-            .replace(/^(?:问|問|Q)\s*[：:]\s*/i, '')
+            .replace(/^(?:问|問|Q|F)\s*[：:]\s*/i, '')
             .replace(/[：:]\s*$/, '')
             .trim();
           if (q) current = { q, a: '' };
@@ -218,13 +220,17 @@ function langToOgLocale(lang) {
  */
 const META_DESC_BANDS = {
   en: [150, 160],
+  de: [150, 160],
   'zh-hans': [165, 175],
+  ja: [165, 175],
   'zh-hant': [60, 80],
 };
 
 function metaBand(lang) {
   const k = String(lang || 'zh-hans').trim().toLowerCase();
   if (k === 'en' || k === 'en-us' || k === 'en-gb') return META_DESC_BANDS.en;
+  if (k === 'de') return META_DESC_BANDS.de;
+  if (k === 'ja') return META_DESC_BANDS.ja;
   if (k === 'zh-hant' || k === 'zh-hk' || k === 'zh-tw') return META_DESC_BANDS['zh-hant'];
   return META_DESC_BANDS['zh-hans'];
 }
@@ -232,6 +238,8 @@ function metaBand(lang) {
 function metaLangKey(lang) {
   const k = String(lang || 'zh-hans').trim().toLowerCase();
   if (k === 'en' || k === 'en-us' || k === 'en-gb') return 'en';
+  if (k === 'de') return 'de';
+  if (k === 'ja') return 'ja';
   if (k === 'zh-hant' || k === 'zh-hk' || k === 'zh-tw') return 'zh-hant';
   return 'zh-hans';
 }
@@ -279,6 +287,24 @@ const META_DESC_TAILS = {
     '對外表述保持同一口徑，減少解釋成本。',
     '季度復盤時先看缺口，再看增量。',
     '把驗證步驟固定下來，新人也能照著復現一遍。',
+  ],
+  de: [
+    ' Prüfen Sie die Methode vor der Entscheidung.',
+    ' Messen Sie je Markt quartalsweise.',
+    ' Halten Sie die Annahmen schriftlich fest.',
+    ' Überprüfen Sie die Zahlen jedes Quartal.',
+    ' Nennen Sie einen Verantwortlichen für den Prüfzyklus.',
+    ' Vergleichen Sie Optionen auf derselben Einheit.',
+    ' Klären Sie die Struktur, bevor Sie das Volumen steigern.',
+  ],
+  ja: [
+    '判断前に方法を確認してください。',
+    '市場ごとに四半期ごとに測定してください。',
+    '仮説と根拠を記録に残してください。',
+    '四半期ごとに数値を見直してください。',
+    'レビュー周期の責任者を定めてください。',
+    '同じ単位で選択肢を比較してください。',
+    '量を増やす前に構造を確認してください。',
   ],
 };
 

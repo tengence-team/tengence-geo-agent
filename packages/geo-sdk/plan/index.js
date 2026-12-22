@@ -25,6 +25,7 @@ const repo = require('../db/plan');
 const articleState = require('../article-state');
 const { TABLES } = require('../db/schema');
 const { withConn } = require('../db/connection');
+const route = require('../site/route');
 
 /** Default tenant: APP_ID env var (string slug); SQLite single-file
  * multi-tenant isolation is by app_id */
@@ -260,8 +261,8 @@ async function tagWhitelist({ appId = DEFAULT_APP_ID() } = {}) {
  * @param {object} opts { domain }
  */
 async function importPlan(site, opts = {}) {
-  const domain = opts.domain || (site.site.site && site.site.site.domain);
-  const articleUrl = (slug) => `https://www.${domain}/blog/article/${slug}/`;
+  const siteKey = site.siteKey || opts.siteKey;
+  const articleUrl = (slug, lang) => route.buildArticleUrl(siteKey, lang, slug);
 
   const appId = require('../db/app-id').normalizeAppId(process.env.APP_ID);
 
@@ -303,7 +304,7 @@ async function importPlan(site, opts = {}) {
         if (!p.title && a.title) patch.title = a.title;
         if (!p.wp_post_id && a.wp_post_id) patch.wp_post_id = a.wp_post_id;
         if (p.plan_status === 'published' && !p.published_url) {
-          patch.published_url = articleUrl(p.slug);
+          patch.published_url = articleUrl(p.slug, repo.normalizeLang(p.lang));
           report.published_url_filled += 1;
         }
         if (Object.keys(patch).length) {
@@ -326,7 +327,7 @@ async function importPlan(site, opts = {}) {
           if (r && r.updated) report.status_mirrored = (report.status_mirrored || 0) + 1;
         }
         if (st === 'published' && !p.published_url) {
-          await repo.updateStatus(conn, appId, p.slug, { published_url: articleUrl(p.slug) }, {
+          await repo.updateStatus(conn, appId, p.slug, { published_url: articleUrl(p.slug, repo.normalizeLang(p.lang)) }, {
             lang: repo.normalizeLang(p.lang),
           });
           report.published_url_filled += 1;
@@ -511,8 +512,7 @@ async function reconcile({
   }
   const rowSlugs = new Set(rows.map((r) => r.slug));
   const site = require('../site/config').loadSite();
-  const domain = (site.site.site && site.site.site.domain) || 'tengence.com';
-  const articleUrl = (slug) => `https://www.${domain}/blog/article/${slug}/`;
+  const articleUrl = (slug, lang) => route.buildArticleUrl(site.siteKey, lang, slug);
 
   const WP_ACTIVE_STATUS = ['draft', 'pending', 'future', 'private'];
   const report = {
@@ -547,7 +547,7 @@ async function reconcile({
     if (wp && wp.status === 'publish') {
       to = 'published';
       if (p.wp_post_id !== wp.id) patch.wp_post_id = wp.id;
-      if (!p.published_url) patch.published_url = articleUrl(p.slug);
+      if (!p.published_url) patch.published_url = articleUrl(p.slug, repo.normalizeLang(p.lang));
       if (!p.published_at && wp.date) patch.published_at = String(wp.date).slice(0, 19).replace('T', ' ');
 
       // category/tag consistency: reported only, never overwritten (the WP side may

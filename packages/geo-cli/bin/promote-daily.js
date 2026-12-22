@@ -30,6 +30,7 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const t = require('@tengence/geo-sdk');
+const route = require('../../geo-sdk/site/route');
 const APP_ID = t.db.appId.normalizeAppId(process.env.APP_ID);
 
 // ---------------------------------------------------------------- args
@@ -86,7 +87,7 @@ const SCHEDULE_PATH = path.join(SITE.configDir, 'wordpress.yaml'); // schedule p
 const INTERNAL_LINK_RE = new RegExp(
   'https?://(?:www\\.)?' +
     String(SITE.site.domain || 'tengence.com').replace(/\./g, '\\.') +
-    '/blog/article/([a-z0-9-]+)/?',
+    `/${route.articlePrefix(SITE.siteKey)}/([a-z0-9-]+)/?`,
   'g'
 );
 
@@ -323,8 +324,7 @@ async function promoteOne(item, { dryRun = false, publishDate = null } = {}) {
       console.log(`    ⚠ ${reason}; marking the plan as published and skipping.`);
       await t.plan.markPublished(item.slug, {
         wpPostId: item.wp_post_id,
-        publishedUrl:
-          `https://www.${SITE.site.domain || 'tengence.com'}/blog/article/${item.slug}/`,
+        publishedUrl: route.buildArticleUrl(SITE.siteKey, 'zh-hans', item.slug),
       }, { lang: 'zh-hans' });
       return { status: 'skipped', item, reason };
     }

@@ -21,6 +21,8 @@ const DEFAULT_CONTEXT = {
   domain: 'tengence.com',
   langs: ['zh-hans', 'en', 'zh-hant'],
   defaultLang: 'zh-hans',
+  /** Per-site article route template (site.yaml `routes.article`); null = legacy `/blog/article/`. */
+  articleRoute: null,
 };
 
 const _cache = new Map();
@@ -50,16 +52,19 @@ function getSiteContext(siteKey) {
     const S = config.loadSite(key);
     const site = (S.site && S.site.site) || {};
     const langsConf = (S.site && S.site.languages) || {};
+    const routes = (S.site && S.site.routes) || {};
     const domain = normalizeDomain(site.domain) || key;
     const available = Array.isArray(langsConf.available)
       ? langsConf.available.map((l) => String(l && l.code || '').trim().toLowerCase()).filter(Boolean)
       : [];
     const defaultLang = String(langsConf.default || 'zh-hans').trim().toLowerCase();
+    const articleRoute = routes.article ? String(routes.article).trim() : null;
     ctx = {
       siteKey: key,
       domain,
       langs: available.length ? available : [defaultLang],
       defaultLang,
+      articleRoute,
     };
   } catch (_) {
     // site dir not bootstrapped yet (stage 3) or config unreadable → fallback default
@@ -89,6 +94,8 @@ function resolveContext(input) {
       domain: domain || DEFAULT_CONTEXT.domain,
       langs,
       defaultLang: input.defaultLang || langs[0] || DEFAULT_CONTEXT.defaultLang,
+      articleRoute:
+        input.articleRoute === undefined ? DEFAULT_CONTEXT.articleRoute : input.articleRoute,
     };
   }
   return { ...DEFAULT_CONTEXT };

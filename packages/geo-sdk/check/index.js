@@ -724,10 +724,10 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
       true,
     ],
     // meta_description length is language-specific (aligned with translation gate T8
-    // and the published-article convention): zh-hans 165-175, en 150-160, zh-hant 60-80.
-    // A universal 165-175 range would make en/zh-hant forever fail the publish gate
+    // and the published-article convention): zh-hans/ja 165-175, en/de 150-160, zh-hant 60-80.
+    // A universal 165-175 range would make en/de/zh-hant forever fail the publish gate
     // (and contradict T8), so the range is derived from LANG.
-    ['meta_description chars', mdl, (LANG === 'en' ? (mdl >= 150 && mdl <= 160) : LANG === 'zh-hant' ? (mdl >= 60 && mdl <= 80) : (mdl >= 165 && mdl <= 175)), false, true],
+    ['meta_description chars', mdl, (LANG === 'en' || LANG === 'de' ? (mdl >= 150 && mdl <= 160) : LANG === 'zh-hant' ? (mdl >= 60 && mdl <= 80) : (mdl >= 165 && mdl <= 175)), false, true],
     // 2026-11-22: the takeaways/FAQ rows stay advisory for a published row — they are
     // rendering conventions of the body format (legacy en bodies keep them in meta),
     // not the thin-content defect this gate is fixing.

@@ -716,6 +716,45 @@ function langToPrefix(lang) {
   return 'zh-hans';
 }
 
+// ==================== per-site article route ====================
+//
+// 文章内链路径不再硬编码 tengence 的 `/blog/article/<slug>/`。站点在 site.yaml
+// `routes.article` 配置模板（占位符 `{locale}` / `{slug}`，例如 greatemat 的
+// `/{locale}/resources/article/{slug}/`）；未配置时回退 legacy `/blog/article/<slug>/`。
+
+/** Legacy tengence article route (fallback when the site sets no `routes.article`). */
+const LEGACY_ARTICLE_ROUTE = '/{locale}/blog/article/{slug}/';
+
+/** Resolve the configured article route template; null when the site falls back to legacy. */
+function routeTemplate(ctx) {
+  const t = ctx && ctx.articleRoute ? String(ctx.articleRoute).trim() : '';
+  return t || null;
+}
+
+/** Static article path prefix without locale/slug, e.g. `blog/article` or `resources/article`. */
+function routeStaticPrefix(ctx) {
+  const tpl = routeTemplate(ctx) || LEGACY_ARTICLE_ROUTE;
+  return tpl
+    .replace(/\{locale\}/g, '')
+    .replace(/\{slug\}/g, '')
+    .split('/')
+    .filter(Boolean)
+    .join('/');
+}
+
+/** Regex source for the on-site article path (after the domain slash): optional lang group + static prefix + slug capture. */
+function routePathRegex(ctx) {
+  return `(?:(${langAlt(ctx.langs)})\\/)?${escapeRe(routeStaticPrefix(ctx))}\\/([a-z0-9][a-z0-9-]*)`;
+}
+
+/** Build the absolute article URL for one language/slug from the route template. */
+function buildRouteUrl(ctx, lang, slug) {
+  const tpl = routeTemplate(ctx) || LEGACY_ARTICLE_ROUTE;
+  const prefix = langToPrefix(lang);
+  const path = tpl.replace(/\{locale\}/g, prefix).replace(/\{slug\}/g, slug);
+  return `https://www.${ctx.domain}${path}`;
+}
+
 /**
  * 站内文章内链无条件带文章自身语言前缀。
  * 只作用于 `<domain>/blog/article/<slug>/` 形态（裸 URL / 错误前缀 / 正确前缀），
@@ -727,14 +766,13 @@ function langToPrefix(lang) {
  */
 function normalizeInternalArticleLinks(html, lang, ctxOrKey) {
   const ctx = linkCtx(ctxOrKey);
-  const prefix = langToPrefix(lang);
   const re = new RegExp(
-    `href=["']${domainAlt(ctx.domain)}\\/(?:(?:${langAlt(ctx.langs)})\\/)?blog\\/article\\/([a-z0-9][a-z0-9-]*)\\/?["']`,
+    `href=["']${domainAlt(ctx.domain)}\\/${routePathRegex(ctx)}\\/?["']`,
     'gi'
   );
   return String(html || '').replace(
     re,
-    (m, slug) => `href="https://www.${ctx.domain}/${prefix}/blog/article/${slug}/"`
+    (m0, _lang, slug) => `href="${buildRouteUrl(ctx, lang, slug)}"`
   );
 }
 
@@ -798,11 +836,12 @@ function extractUrls(text) {
  */
 function normalizeArticleUrlForCompare(u, ctxOrKey) {
   const ctx = linkCtx(ctxOrKey);
+  const prefix = routeStaticPrefix(ctx);
   const re = new RegExp(
-    `^(${domainAlt(ctx.domain)})\\/(?:${langAlt(ctx.langs)})\\/blog\\/article\\/`,
+    `^(${domainAlt(ctx.domain)})\\/(?:${langAlt(ctx.langs)})\\/${escapeRe(prefix)}\\/`,
     'i'
   );
-  return String(u || '').replace(re, '$1/blog/article/');
+  return String(u || '').replace(re, `$1/${prefix}/`);
 }
 
 /**
@@ -860,7 +899,9 @@ function internalLinkLanguageIssues(text, lang, ctxOrKey) {
     const found = String(m[1] || '').toLowerCase();
     const rest = String(m[2] || '');
     const pathOnly = rest.split(/[?#]/)[0];
-    const art = pathOnly.match(/^blog\/article\/([a-z0-9][a-z0-9-]*)\/?$/i);
+    const art = pathOnly.match(
+      new RegExp(`^${escapeRe(routeStaticPrefix(ctx))}\\/([a-z0-9][a-z0-9-]*)\\/?$`, 'i')
+    );
     if (art) {
       if (found !== expected) {
         hard.push({
@@ -884,8 +925,9 @@ function internalLinkLanguageIssues(text, lang, ctxOrKey) {
   // same defect as absolute ones: no prefix means "fall through to the default language".
   // The leading delimiter keeps this from double-counting absolute URLs (there the
   // character before the slash is a domain character, which this pattern rejects).
+  const prefixSeg = routeStaticPrefix(ctx);
   const relRe = new RegExp(
-    `(^|[^A-Za-z0-9:.\\/_-])\\/(?:(${langAlt(ctx.langs)})\\/)?blog\\/article\\/([a-z0-9][a-z0-9-]*)(?:\\/?)(?![a-z0-9-])`,
+    `(^|[^A-Za-z0-9:.\\/_-])\\/(?:(${langAlt(ctx.langs)})\\/)?${escapeRe(prefixSeg)}\\/([a-z0-9][a-z0-9-]*)(?:\\/?)(?![a-z0-9-])`,
     'gi'
   );
   while ((m = relRe.exec(clean)) !== null) {
@@ -895,7 +937,7 @@ function internalLinkLanguageIssues(text, lang, ctxOrKey) {
     if (found === expected) continue;
     hard.push({
       kind: found ? 'article-wrong-lang' : 'article-missing-lang',
-      href: (delim + '/').replace(/^[\s("'=]/,'') + (found ? found + '/' : '') + 'blog/article/' + slug + '/',
+      href: (delim + '/').replace(/^[\s("'=]/,'') + (found ? found + '/' : '') + prefixSeg + '/' + slug + '/',
       slug,
       expected,
       found: found || '(none)',
@@ -914,12 +956,12 @@ function internalLinkLanguageIssues(text, lang, ctxOrKey) {
 function extractArticleSlugs(text, ctxOrKey) {
   const ctx = linkCtx(ctxOrKey);
   const re = new RegExp(
-    `${domainAlt(ctx.domain)}\\/(?:${langAlt(ctx.langs)}\\/)?blog\\/article\\/([a-z0-9][a-z0-9-]*)\\/?`,
+    `${domainAlt(ctx.domain)}\\/${routePathRegex(ctx)}\\/?`,
     'gi'
   );
   const out = new Set();
   let m;
-  while ((m = re.exec(String(text || ''))) !== null) out.add(m[1].toLowerCase());
+  while ((m = re.exec(String(text || ''))) !== null) out.add(m[2].toLowerCase());
   return [...out];
 }
 
@@ -1064,20 +1106,24 @@ function fixMalformedLinks(text, lang) {
 function rewriteInternalArticleLinks(text, lang, ctxOrKey) {
   const ctx = linkCtx(ctxOrKey);
   const prefix = langToPrefix(lang);
+  const prefixSeg = routeStaticPrefix(ctx);
   const absRe = new RegExp(
-    `((?:${domainAlt(ctx.domain)})\\/)(?:(?:${langAlt(ctx.langs)})\\/)?blog\\/article\\/([a-z0-9][a-z0-9-]*)(?:(\\/)?)(?![a-z0-9-])`,
+    `((?:${domainAlt(ctx.domain)})\\/)(?:(?:${langAlt(ctx.langs)})\\/)?${escapeRe(prefixSeg)}\\/([a-z0-9][a-z0-9-]*)(?:(\\/)?)(?![a-z0-9-])`,
     'gi'
   );
   let out = String(text || '').replace(
     absRe,
-    (m0, host, slug) => `${host}${prefix}/blog/article/${slug}/`
+    (m0, host, slug) => buildRouteUrl(ctx, lang, slug)
   );
   // relative form: keep the delimiter, normalise the language segment
   const relRe = new RegExp(
-    `(^|[^A-Za-z0-9:.\\/_-])\\/(?:(${langAlt(ctx.langs)})\\/)?blog\\/article\\/([a-z0-9][a-z0-9-]*)(?:\\/?)(?![a-z0-9-])`,
+    `(^|[^A-Za-z0-9:.\\/_-])\\/(?:(${langAlt(ctx.langs)})\\/)?${escapeRe(prefixSeg)}\\/([a-z0-9][a-z0-9-]*)(?:\\/?)(?![a-z0-9-])`,
     'gi'
   );
-  out = out.replace(relRe, (m0, delim, _lang, slug) => `${delim}/${prefix}/blog/article/${slug}/`);
+  out = out.replace(
+    relRe,
+    (m0, delim, _l, slug) => `${delim}/${prefix}/${prefixSeg}/${slug}/`
+  );
   return out;
 }
 
@@ -1288,7 +1334,7 @@ function parseGeoBlocks(md) {
       if (section === 'faq' && level !== null && level > 2) {
         closeFaq();
         const q = stripInlineMarkdown(heading)
-          .replace(/^(?:问|問|Q)\s*[：:]\s*/i, '')
+          .replace(/^(?:问|問|Q|F)\s*[：:]\s*/i, '')
           .replace(/[：:]\s*$/, '')
           .trim();
         if (q) current = { q: [q], a: [] };
@@ -1338,7 +1384,7 @@ function parseGeoBlocks(md) {
 
     if (section === 'faq') {
       const clean = line.replace(/^\s*>+\s?/, '').replace(/\*+/g, '').trim();
-      const qm = /^(?:问|問|Q)\s*[：:]\s*(.+)$/i.exec(clean);
+      const qm = /^(?:问|問|Q|F)\s*[：:]\s*(.+)$/i.exec(clean);
       if (qm) {
         closeFaq();
         current = { q: [qm[1].trim()], a: [] };
@@ -1756,6 +1802,8 @@ module.exports = {
   // translation T10 and the historical repair tooling.
   internalLinkLanguageIssues,
   rewriteInternalArticleLinks,
+  routeStaticPrefix,
+  buildRouteUrl,
   ctaPipeIssues,
   // 2026-10-27 CSDN zero-link policy: strip ALL hyperlinks, keep images
   stripAllLinks,

@@ -34,6 +34,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const t = require('@tengence/geo-sdk');
+const route = require('../../geo-sdk/site/route');
 
 const { loadSite, contentPaths } = t.site;
 const { extractTitle } = t.content.md;
@@ -350,7 +351,7 @@ async function main() {
   console.log('\n$ npm run taxonomy:verify');
   await t.taxonomy.verify({ appId: APP_ID });
 
-  console.log(`\n✅ Published: https://www.${SITE.site.domain}/blog/article/${slug}/`);
+  console.log(`\n✅ Published: ${route.buildArticleUrl(SITE.siteKey, CONTENT.lang, slug)}`);
 }
 
 if (require.main === module) {

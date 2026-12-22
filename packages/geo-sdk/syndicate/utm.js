@@ -3,10 +3,13 @@
  * UTM injection for cross-platform channel links (tengence-geo-sdk/syndicate/utm)
  * ============================================================================
  * Every outbound channel link that points back at the official blog
- * (www.<domain>/blog/article/<slug>/) carries UTM parameters so blog-side
+ * (www.<domain>/<article-prefix>/<slug>/) carries UTM parameters so blog-side
  * analytics can attribute traffic to the source channel and article:
  *
  *   ?utm_source=<channel>&utm_content=<slug>
+ *
+ * The article prefix follows the per-site route (site.yaml `routes.article`);
+ * unset falls back to the legacy tengence `/blog/article/` prefix.
  *
  * Decisions (confirmed 2026-10-12):
  *   - Only utm_source + utm_content. utm_medium / utm_campaign carry no
@@ -25,6 +28,13 @@
  *     (elastic.co, nngroup.com, …) pass through untouched.
  * ============================================================================
  */
+
+const route = require('../site/route');
+
+/** Active site key (APP_ID env); helpers fall back to the tengence default when unset. */
+function siteKey() {
+  return process.env.APP_ID || '';
+}
 
 /** Channel key → utm_source value. */
 const UTM_SOURCE = {
@@ -63,9 +73,15 @@ function langFor(platform, lang) {
   return lang || CHANNEL_LANG[platform] || 'zh-hans';
 }
 
+/** Escape a regex special character class. */
+function escapeRe(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * Build the canonical article URL on the official blog:
- *   https://www.<domain>/<lang>/blog/article/<slug>/
+ *   https://www.<domain>/<lang>/<article-prefix>/<slug>/
+ * The article prefix follows the per-site route (legacy `/blog/article/` by default).
  * @param {{domain?:string, slug?:string, lang?:string}} opts domain may carry
  *        scheme / www; it is normalized here. lang default zh-hans.
  * @returns {string} '' when slug is missing
@@ -73,14 +89,19 @@ function langFor(platform, lang) {
 function articleUrl({ domain = null, slug = null, lang = 'zh-hans' } = {}) {
   if (!slug) return '';
   const dom = (domain || bareDomain()).replace(/^https?:\/\//, '').replace(/^www\./, '');
-  return `https://www.${dom}/${lang}/blog/article/${slug}/`;
+  const prefix = route.articlePrefix(siteKey());
+  return `https://www.${dom}/${lang}/${prefix}/${slug}/`;
 }
 
 /** Pull the article slug out of an own-site article path ('' when not an article page). */
 function slugInPath(u) {
-  const m =
-    u.pathname.match(/^\/?(?:zh-hans|zh-hant|en)\/blog\/article\/([^/]+)\/?$/) ||
-    u.pathname.match(/^\/?blog\/article\/([^/]+)\/?$/);
+  const prefixes = [route.articlePrefix(siteKey()), 'blog/article']
+    .filter((v, i, a) => a.indexOf(v) === i)
+    .map(escapeRe)
+    .join('|');
+  const m = u.pathname.match(
+    new RegExp(`^/?(?:(?:zh-hans|zh-hant|en|de|ja)/)?(?:${prefixes})/([^/]+)/?$`)
+  );
   return m ? m[1] : '';
 }
 
@@ -118,7 +139,7 @@ function appendUtm(url, platform, { slug = null, lang = null, extra = null } = {
   const source = utmSourceFor(platform);
   if (target) {
     // Article path: apply the channel language prefix.
-    u.pathname = `/${langFor(platform, lang)}/blog/article/${target}/`;
+    u.pathname = `/${langFor(platform, lang)}/${route.articlePrefix(siteKey())}/${target}/`;
   }
   u.searchParams.set('utm_source', source);
   if (content) u.searchParams.set('utm_content', content);
