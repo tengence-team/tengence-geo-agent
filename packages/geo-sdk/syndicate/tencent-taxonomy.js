@@ -248,7 +248,7 @@ function buildIndex(rows) {
  * @returns {Promise<{platform:string, categories:number, inserted:number, updated:number, syncedAt:string}>}
  */
 async function syncTencentTaxonomy() {
-  const appId = Number(process.env.APP_ID || 1);
+  const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
   const categories = await tencent.listClassify();
   const syncedAt = nowString();
   const items = (Array.isArray(categories) ? categories : [])
@@ -267,7 +267,7 @@ async function syncTencentTaxonomy() {
 
 /** Dictionary statistics for a platform (used by the status/list tooling). */
 async function taxonomyStats() {
-  const appId = Number(process.env.APP_ID || 1);
+  const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
   let stats;
   await t.db.withConn(async (conn) => {
     stats = { categories: await repo.count(conn, appId, PLATFORM, 'category') };
@@ -283,7 +283,7 @@ async function taxonomyStats() {
  * @param {{siteDir?:string, autoSync?:boolean}} opts
  */
 async function prepareTencentTaxonomy({ siteDir = null, autoSync = true } = {}) {
-  const appId = Number(process.env.APP_ID || 1);
+  const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
   const aliases = mergeAliases(readSiteOverride(siteDir));
   const overrideFile = siteDir ? path.join(siteDir, 'tencent-taxonomy.json') : null;
 

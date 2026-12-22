@@ -93,7 +93,7 @@ function parseFaqFromBody(content) {
     let inFaq = false;
     const faqLines = [];
     for (const line of lines) {
-      if (/^##\s.*(常见问题|常見問題|FAQ|Frequently Asked Questions)/.test(line)) { inFaq = true; continue; }
+      if (/^##\s.*(常见问题|常見問題|FAQ|Frequently Asked Questions|Häufig gestellte Fragen|よくある質問)/.test(line)) { inFaq = true; continue; }
       if (inFaq && /^##\s/.test(line)) break; // the next H2 ends the FAQ section
       if (inFaq) faqLines.push(line);
     }
@@ -202,6 +202,10 @@ function langToOgLocale(lang) {
     'zh-hk': 'zh_HK',
     'en': 'en_US',
     'en-us': 'en_US',
+    'de': 'de_DE',
+    'de-de': 'de_DE',
+    'ja': 'ja_JP',
+    'ja-jp': 'ja_JP',
   };
   return map[String(lang || '').toLowerCase()] || 'zh_CN';
 }

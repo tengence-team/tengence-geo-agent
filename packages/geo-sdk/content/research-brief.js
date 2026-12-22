@@ -80,7 +80,7 @@ async function loadRows(appId, filter = {}) {
  * @returns {Promise<{ok:boolean, total:number, affected:Array<object>, summary:object}>}
  */
 async function auditBriefs(opts = {}) {
-  const appId = parseInt(opts.appId || process.env.APP_ID || '1', 10);
+  const appId = require('../db/app-id').normalizeAppId(opts.appId || process.env.APP_ID);
   const rows = await loadRows(appId, { lang: opts.lang, slug: opts.slug, status: opts.status });
   const affected = [];
   let missingUrlCount = 0;
@@ -131,7 +131,7 @@ function appendSection(brief, miss, today) {
  */
 async function backfillBriefCitations(opts = {}) {
   const t = require('../index');
-  const appId = parseInt(opts.appId || process.env.APP_ID || '1', 10);
+  const appId = require('../db/app-id').normalizeAppId(opts.appId || process.env.APP_ID);
   const dryRun = opts.dryRun !== false;
   const today = opts.today || new Date().toISOString().slice(0, 10);
 

@@ -63,6 +63,10 @@ function getState() {
     (SITE.site && SITE.site.site && SITE.site.site.domain) ||
     '';
   const SITE_ORIGIN = SITE_DOMAIN ? `https://www.${SITE_DOMAIN}` : '';
+  // Optional per-site article route template (site.yaml `routes.article`). Placeholders:
+  // {locale} → article language, {slug} → article slug. Unset keeps the legacy
+  // tengence `/blog/article/` prefix below.
+  const articleRoute = (SITE.site && SITE.site.routes && SITE.site.routes.article) || null;
   const CONFIG = {
     // WordPress config (endpoints and credentials all from the site .env)
     wp: {
@@ -74,9 +78,10 @@ function getState() {
     // URL-prefix config (derived from the site domain, not hard-coded)
     urls: {
       article: `${SITE_ORIGIN}/blog/article/`,
+      articleRoute,
       image: `${SITE_ORIGIN}/blog/static/images`,
     },
-    app_id: parseInt(process.env.APP_ID || '1'),
+    app_id: require('../db/app-id').normalizeAppId(process.env.APP_ID),
     // category mapping (single source of truth: the DB categories table; filled by
     // loadTaxonomyWhitelist)
     categories: {},
@@ -134,6 +139,81 @@ async function loadTaxonomyWhitelist() {
     tagsByName: Object.fromEntries(tags.map((t) => [t.name, t])),
   };
   return s.WHITELIST;
+}
+
+/**
+ * Parse the per-language display names stored on a DB term row's `description`
+ * column as a `{lang: name}` map. The seed writes the four-lang names JSON there
+ * (categories keep arrays, tags keep plain strings); normalize both to strings.
+ * Returns null when the description holds no usable names.
+ * @param {string|null|undefined} description
+ * @returns {Record<string,string>|null}
+ */
+function parseTermNames(description) {
+  if (!description) return null;
+  let obj;
+  try {
+    obj = JSON.parse(description);
+  } catch (_) {
+    return null;
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  const out = {};
+  for (const [lang, val] of Object.entries(obj)) {
+    const name = Array.isArray(val) ? val.filter(Boolean).join(', ') : val;
+    if (name !== null && name !== undefined && String(name).trim()) out[lang] = String(name).trim();
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Sync the canonical terms' multilingual display names to the WP plugin's
+ * term-names table (batch UPSERT). Soft-fails: a sync problem must not block the
+ * article publish. Terms must already exist in WP (getCategory/getTag ran first).
+ * @param {string} categorySlug
+ * @param {Array<{slug:string, description?:string}>} tagEntries
+ */
+async function syncTermNames(categorySlug, tagEntries) {
+  const s = getState();
+  const category = s.WHITELIST.categories[categorySlug];
+  const categoryNames = category ? parseTermNames(category.description) : null;
+  const postTag = {};
+  for (const entry of tagEntries || []) {
+    const names = entry ? parseTermNames(entry.description) : null;
+    if (names && entry.slug) postTag[entry.slug] = names;
+  }
+  const payload = { category: {}, post_tag: postTag };
+  if (categoryNames) payload.category[categorySlug] = categoryNames;
+  if (!Object.keys(payload.category).length && !Object.keys(payload.post_tag).length) return;
+  try {
+    await s.t.wp.termnames.batchTermNames(payload);
+    const nCat = Object.keys(payload.category).length;
+    const nTag = Object.keys(payload.post_tag).length;
+    s.logger(`  ✓ Term display names synced via plugin (category ${nCat}, tag ${nTag})`);
+  } catch (e) {
+    s.logger(`  ⚠️ Term-name sync failed (non-blocking): ${e.message}`);
+  }
+}
+
+/**
+ * Build the canonical public article URL for one language. Uses the per-site
+ * route template (site.yaml `routes.article`, `{locale}` / `{slug}` placeholders)
+ * when configured; otherwise falls back to the legacy tengence `/blog/article/`
+ * prefix without a locale segment.
+ * @param {string} lang article language code
+ * @param {string} slug article slug
+ * @returns {string}
+ */
+function buildArticleUrl(lang, slug) {
+  const s = getState();
+  const tpl = s.CONFIG.urls.articleRoute;
+  if (tpl) {
+    const path = tpl
+      .replace(/\{locale\}/g, lang || '')
+      .replace(/\{slug\}/g, slug);
+    return `${s.SITE_ORIGIN}${path}`;
+  }
+  return `${s.CONFIG.urls.article}${slug}/`;
 }
 
 // ==================== HTTP requests ====================
@@ -864,7 +944,7 @@ async function publishArticle(connection, articleId, options = {}) {
   // can't drop the "key takeaways / FAQ" blocks. `article.lang` is threaded through
   // so the fallback copy (headings + Q/A prefixes) is written in the article's own
   // language instead of always Simplified Chinese.
-  const htmlContent = s.t.content.md.buildPostHtml(processedContent, geo, article.lang);
+  const htmlContent = s.t.content.md.buildPostHtml(processedContent, geo, article.lang, s.SITE.siteKey);
   s.logger(`  ✓ HTML length: ${htmlContent.length} chars`);
   const geoTakeaways = geo.key_takeaways || [];
   const geoQa = geo.qa_pairs || [];
@@ -909,6 +989,9 @@ async function publishArticle(connection, articleId, options = {}) {
   }
   s.logger(`  ✓ Category ID: ${categoryId}`);
   s.logger(`  ✓ Tag IDs: ${tagIds.join(', ')}`);
+
+  // 5.1 sync canonical terms' localized display names to the plugin term-names table
+  await syncTermNames(category, tagEntries);
 
   // 6. find or create the article
   s.logger('\n[6/8] Checking whether it exists in WordPress...');
@@ -1122,7 +1205,7 @@ async function publishArticle(connection, articleId, options = {}) {
 
   // 8.2 one state write for this language row
   const isLive = liveStatus === 'publish';
-  const articleUrl = `${s.CONFIG.urls.article}${article.slug}/`;
+  const articleUrl = buildArticleUrl(article.lang, article.slug);
   try {
     await s.t.articleState.setState({
       appId: s.CONFIG.app_id,

@@ -37,12 +37,12 @@ after(() => {
   try { fs.unlinkSync(tmp); } catch (_) { /* ignore */ }
 });
 
-test('auto-init: first connect creates 15 tables + user_version=13 (idempotent)', async () => {
+test('auto-init: first connect creates 15 tables + user_version=14 (idempotent)', async () => {
   // getDb() already performs lazy initialization internally; a second ensureSchema
   // is idempotent and returns applied:false
   const db = sqlite.getDb();
   assert.equal(sqlite.dbStatus().tableCount, 15);
-  assert.equal(sqlite.dbStatus().schemaVersion, 13);
+  assert.equal(sqlite.dbStatus().schemaVersion, 14);
   assert.equal(sqlite.ensureSchema(db).applied, false);
 });
 

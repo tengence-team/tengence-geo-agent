@@ -38,6 +38,9 @@ before(() => {
   site.setSitesRoot(TMP);
   process.env.DB_DRIVER = 'sqlite';
   process.env.DB_PATH = DB;
+  // Pin the synthetic tenant so the site .env (APP_ID=<key>) cannot leak into the
+  // global and desync the raw-SQL seeds from the service-written rows.
+  process.env.APP_ID = 'tengence';
   site.initSite({ key: 'tengence_test', domain: 'www.tengence.com' });
 });
 
@@ -211,7 +214,7 @@ test('importWechatIssues: writes structured rows (one row per slug), idempotent 
     assert.equal(second.status, 'todo');
   } finally {
     await withConn(async (conn) => {
-      await conn.query("DELETE FROM tengence_geo_channel_plan WHERE app_id = 1 AND platform = 'wechat'");
+      await conn.query("DELETE FROM tengence_geo_channel_plan WHERE app_id = 'tengence' AND platform = 'wechat'");
     });
   }
 });
@@ -231,7 +234,7 @@ test('nextDue: derived from blog publish_order, skipping slugs already sent', as
       const [r] = await conn.query(
         `INSERT INTO tengence_geo_article_plan
            (app_id, slug, lang, node_type, title, plan_status, publish_order)
-         VALUES (1, ?, 'zh-hans', 'spoke', ?, 'published', ?)`,
+         VALUES ('tengence', ?, 'zh-hans', 'spoke', ?, 'published', ?)`,
         [slug, slug, order]
       );
       ids.push(r.insertId);
@@ -239,7 +242,7 @@ test('nextDue: derived from blog publish_order, skipping slugs already sent', as
       await conn.query(
         `INSERT INTO tengence_geo_articles
            (app_id, slug, title, lang, content_longtext, status, wp_post_id)
-         VALUES (1, ?, ?, 'zh-hans', ?, 'publish', ?)`,
+         VALUES ('tengence', ?, ?, 'zh-hans', ?, 'publish', ?)`,
         [slug, slug, `# ${slug}\nbody`, 5000 + order]
       );
     }
@@ -247,14 +250,14 @@ test('nextDue: derived from blog publish_order, skipping slugs already sent', as
     await conn.query(
       `INSERT INTO tengence_geo_channel_plan
          (app_id, platform, slug, lang, period, topic, weekday, status, draft_ids)
-       VALUES (1, 'wechat', 'blog-a', 'zh-hans', 'P10', 'blog-a', null, 'published', ?)`,
+       VALUES ('tengence', 'wechat', 'blog-a', 'zh-hans', 'P10', 'blog-a', null, 'published', ?)`,
       [JSON.stringify([])]
     );
   });
   let logId;
   await withConn(async (conn) => {
     const [rows] = await conn.query(
-      `SELECT id FROM tengence_geo_channel_plan WHERE app_id = 1 AND platform = 'wechat' AND period = 'P10'`
+      `SELECT id FROM tengence_geo_channel_plan WHERE app_id = 'tengence' AND platform = 'wechat' AND period = 'P10'`
     );
     logId = rows[0].id;
   });
@@ -285,7 +288,7 @@ test('markStatus: records draft ids, preserves them when not passed', async () =
     const [r] = await conn.query(
       `INSERT INTO tengence_geo_channel_plan
          (app_id, platform, slug, lang, period, topic, weekday, status, draft_ids)
-       VALUES (1, 'wechat', 'a', 'zh-hans', '测试期', '测试主题', '周二', 'todo', ?)`,
+       VALUES ('tengence', 'wechat', 'a', 'zh-hans', '测试期', '测试主题', '周二', 'todo', ?)`,
       [JSON.stringify([])]
     );
     id = r.insertId;
@@ -325,7 +328,7 @@ test('dispatched statuses: wechat counts a draft as dispatched, juejin does not'
       const [r] = await conn.query(
         `INSERT INTO tengence_geo_channel_plan
            (app_id, platform, slug, lang, period, topic, weekday, status, draft_ids)
-         VALUES (1, ?, ?, 'zh-hans', ?, ?, null, ?, ?)`,
+         VALUES ('tengence', ?, ?, 'zh-hans', ?, ?, null, ?, ?)`,
         [platform, slug, `T-${slug}`, slug, status, JSON.stringify(['MEDIA'])]
       );
       ids.push(r.insertId);
@@ -354,7 +357,7 @@ test('recordWechatIssue: one message = one 第N期 row holding the whole group',
     const [r] = await conn.query(
       `INSERT INTO tengence_geo_channel_plan
          (app_id, platform, slug, lang, period, topic, weekday, status, draft_ids)
-       VALUES (1, 'wechat', 'old-a', 'zh-hans', '第7期', '旧期', null, 'draft', ?)`,
+       VALUES ('tengence', 'wechat', 'old-a', 'zh-hans', '第7期', '旧期', null, 'draft', ?)`,
       [JSON.stringify(['MEDIA_OLD'])]
     );
     ids.push(r.insertId);
@@ -400,14 +403,14 @@ test('nextDue: wechat no longer hijacked by calendar rows (derived like every pl
     const [d] = await conn.query(
       `INSERT INTO tengence_geo_channel_plan
          (app_id, platform, slug, lang, period, topic, weekday, status, draft_ids)
-       VALUES (1, 'wechat', 'x', 'zh-hans', '已建草稿期', '主题A', '周二', 'draft', ?)`,
+       VALUES ('tengence', 'wechat', 'x', 'zh-hans', '已建草稿期', '主题A', '周二', 'draft', ?)`,
       [JSON.stringify(['MEDIA_A'])]
     );
     draftId = d.insertId;
     const [t] = await conn.query(
       `INSERT INTO tengence_geo_channel_plan
          (app_id, platform, slug, lang, period, topic, weekday, status, draft_ids)
-       VALUES (1, 'wechat', 'y', 'zh-hans', '待办期', '主题B', '周四', 'todo', ?)`,
+       VALUES ('tengence', 'wechat', 'y', 'zh-hans', '待办期', '主题B', '周四', 'todo', ?)`,
       [JSON.stringify([])]
     );
     todoId = t.insertId;
@@ -489,7 +492,7 @@ test('devto: publishFromSlugs sends the ENGLISH row (lang=en), live + cover imag
       await conn.query(
         `INSERT INTO tengence_geo_articles
            (app_id, slug, title, lang, content_longtext, featured_image, status, wp_post_id)
-         VALUES (1, 'devto-lang-regression', '中文标题', 'zh-hans', ?, 'https://www.tengence.com/blog/static/images/2026/09/regression.webp', 'publish', 42)`,
+         VALUES ('tengence', 'devto-lang-regression', '中文标题', 'zh-hans', ?, 'https://www.tengence.com/blog/static/images/2026/09/regression.webp', 'publish', 42)`,
         [zhGateBody]
       );
       // G18 taxonomy row: neutral tags (not product-capability, not a category
@@ -499,12 +502,12 @@ test('devto: publishFromSlugs sends the ENGLISH row (lang=en), live + cover imag
       await conn.query(
         `INSERT INTO tengence_geo_article_plan
            (app_id, slug, lang, node_type, title, plan_status, focus_keyword, tags, category)
-         VALUES (1, 'devto-lang-regression', 'zh-hans', 'spoke', '中文标题', 'published', 'AI 搜索优化', ?, 'industry-insights')`,
+         VALUES ('tengence', 'devto-lang-regression', 'zh-hans', 'spoke', '中文标题', 'published', 'AI 搜索优化', ?, 'industry-insights')`,
         [JSON.stringify(['b2b-export', 'comparison'])]
       );
       await conn.query(
         `INSERT INTO tengence_geo_articles (app_id, slug, title, lang, content_longtext, target_keywords, featured_image, status)
-         VALUES (1, 'devto-lang-regression', 'English Regression Title', 'en', '# English Regression Title\nEnglish body text', 'seo,ai search', 'https://www.tengence.com/blog/static/images/2026/09/regression.webp', 'publish')`
+         VALUES ('tengence', 'devto-lang-regression', 'English Regression Title', 'en', '# English Regression Title\nEnglish body text', 'seo,ai search', 'https://www.tengence.com/blog/static/images/2026/09/regression.webp', 'publish')`
       );
     });
 

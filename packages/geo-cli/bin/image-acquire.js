@@ -72,7 +72,7 @@ async function main() {
     query: o.query,
     keywords: o.keywords,
     dryRun: o.dryRun,
-    appId: parseInt(process.env.APP_ID || '1', 10),
+    appId: t.db.appId.normalizeAppId(process.env.APP_ID),
     log: console.error,
   });
 

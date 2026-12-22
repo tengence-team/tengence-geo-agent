@@ -57,12 +57,35 @@ const HEADINGS = {
     get_started: /^##\s*立即行動/im,
     about: /^##\s*關於/im,
   },
+  'de': {
+    summary: /^>\s*\*\*Zusammenfassung:?\*\*/im,
+    takeaways: /^##\s*(Wichtige Erkenntnisse|Kernaussagen|Key Takeaways)/im,
+    faq: /^##\s*(FAQ|Häufige Fragen|Häufig gestellte Fragen)/im,
+    data_sources: /^##\s*(Quellen|Datenquellen|Referenzen)/im,
+    related: /^##\s*Weiterführende Informationen/im,
+    get_started: /^##\s*(Los geht's|Jetzt starten|Erste Schritte)/im,
+    about: /^##\s*Über\s/im,
+  },
+  'ja': {
+    summary: /^>\s*\*\*概要\*\*[：:]/im,
+    takeaways: /^##\s*(主要なポイント|要点|Key Takeaways)/im,
+    faq: /^##\s*(よくある質問|FAQ)/im,
+    data_sources: /^##\s*(情報源|データ源|参考文献)/im,
+    related: /^##\s*関連記事/im,
+    get_started: /^##\s*(はじめる|今すぐ始める)/im,
+    about: /^##\s*概要/im,
+  },
 };
 
 /** meta_description length bounds per target language (§3.4). */
-const META_DESC_LEN = { 'en': [150, 160], 'zh-hant': [60, 80] };
+const META_DESC_LEN = {
+  'en': [150, 160],
+  'zh-hant': [60, 80],
+  'de': [145, 165],
+  'ja': [55, 85],
+};
 /** Per-section length floor relative to the source section (§3.3, §8 T7). */
-const SECTION_RATIO = { 'en': 0.5, 'zh-hant': 0.6 };
+const SECTION_RATIO = { 'en': 0.5, 'zh-hant': 0.6, 'de': 0.5, 'ja': 0.6 };
 
 // ---- character / structure detectors ------------------------------------
 
@@ -72,6 +95,27 @@ const H1_RE = /^#\s+(.+)$/gm;
 const H2_RE = /^##\s+(.+)$/gm;
 const LINK_RE = /\[[^\]]*\]\(([^)\s]+)(?:\s+["“][^"”]*["”])?\)/g;
 const NUM_RE = /\d[\d,.]*\d|\d+/g;
+
+/**
+ * Normalize a captured numeric token so thousand-separator / decimal notation
+ * differences don't trip T4. Latin scripts (en/zh) use `,` thousands and `.`
+ * decimal; German (de) swaps them: `.` thousands, `,` decimal.
+ * @param {string} raw matched token (e.g. "15,000" / "15.000" / "3,14")
+ * @param {string} [lang] target/source locale
+ * @returns {string} canonical token with decimal dot and no thousands separators
+ */
+function normalizeNumberToken(raw, lang) {
+  const s = String(raw || '');
+  if (lang === 'de') {
+    // German: dot = thousands separator, comma = decimal separator. A dot that
+    // introduces a 3-digit group is a thousands separator; a dot with 1–2
+    // digits after it (e.g. version "2.1", decimal "3.14") keeps the dot.
+    const noThousands = s.replace(/\.(?=\d{3}(?!\d))/g, '');
+    return noThousands.replace(/,/g, '.');
+  }
+  // en/zh/ja: comma = thousands separator, dot = decimal separator.
+  return s.replace(/,/g, '');
+}
 const MARKDOWN_RESIDUE_RE = /\*\*[ \t]*\*\*|\(\s*\)|\[\s*\]/;
 
 /** Numbered-H2 line: `## 1. …` (en, dot+space) or `## 一、…` (zh, 顿号直接跟标题). */
@@ -196,7 +240,7 @@ function truncateContext(s, max = 70) {
  * a one-line source/target snippet so T4 can point the translator at the offending
  * sentence instead of a bare integer.
  */
-function extractNumbers(mdText) {
+function extractNumbers(mdText, lang) {
   const lines = mdText.split('\n');
   const nums = new Set();
   const ctx = new Map();
@@ -209,7 +253,7 @@ function extractNumbers(mdText) {
     let m;
     NUM_RE.lastIndex = 0;
     while ((m = NUM_RE.exec(line)) !== null) {
-      const raw = m[0].replace(/,/g, '');
+      const raw = normalizeNumberToken(m[0], lang);
       // peek at the character right after the match for a magnitude suffix
       const rest = line.slice(m.index + m[0].length);
       // Chinese magnitude words (万/億/亿) need no word boundary; English compact
@@ -227,7 +271,7 @@ function extractNumbers(mdText) {
         const rangeMatch = /[-\u2013\u2014]\s*$/.exec(before);
         if (rangeMatch) {
           const leftMatch = /(\d[\d,.]*\d|\d+)\s*$/.exec(before.slice(0, before.length - rangeMatch[0].length));
-          if (leftMatch) addNum(String(Math.round(parseFloat(leftMatch[0].replace(/,/g, '')) * mult)), line.trim());
+          if (leftMatch) addNum(String(Math.round(parseFloat(normalizeNumberToken(leftMatch[0], lang)) * mult)), line.trim());
         }
       } else if (wordMag) {
         const mult = { thousand: 1e3, million: 1e6, billion: 1e9 }[wordMag[1].toLowerCase()];
@@ -382,7 +426,7 @@ function checkTranslation({ sourceMd, targetMd, targetLang, sourceLang = 'zh-han
   // source links pass through unchanged and must match verbatim.
   const srcLinks = extractHrefs(sourceClean);
   const tgtLinks = extractHrefs(targetClean);
-  const norm = (u) => md.normalizeInternalUrlForCompare(u);
+  const norm = (u) => md.normalizeInternalUrlForCompare(u, siteKey);
   const srcNorm = new Set([...srcLinks].map(norm));
   const tgtNorm = new Set([...tgtLinks].map(norm));
   const t2 = [];
@@ -401,8 +445,8 @@ function checkTranslation({ sourceMd, targetMd, targetLang, sourceLang = 'zh-han
   if (t3.length) errors.push(...t3.map((message) => ({ id: 'T3', message })));
 
   // ---- T4 number fidelity --------------------------------------------------
-  const srcNum = extractNumbers(sourceClean);
-  const tgtNum = extractNumbers(targetClean);
+  const srcNum = extractNumbers(sourceClean, sourceLang);
+  const tgtNum = extractNumbers(targetClean, targetLangNorm);
   const srcNums = srcNum.values;
   const tgtNums = tgtNum.values;
   const t4 = [];
@@ -434,11 +478,11 @@ function findForbiddenZh(body, w) {
 }
 
 const t5 = [];
-  if (targetLangNorm === 'en') {
+  if (targetLangNorm === 'en' || targetLangNorm === 'de') {
     const cjk = targetClean.match(CJK_RE);
-    if (cjk) t5.push(`CJK characters present in en body (near: …${targetClean.slice(Math.max(0, cjk.index - 20), cjk.index + 20)}…)`);
+    if (cjk) t5.push(`CJK characters present in ${targetLangNorm} body (near: …${targetClean.slice(Math.max(0, cjk.index - 20), cjk.index + 20)}…)`);
     const cp = targetClean.match(CN_PUNCT_RE);
-    if (cp) t5.push(`Chinese punctuation present in en body (near: …${targetClean.slice(Math.max(0, cp.index - 20), cp.index + 20)}…)`);
+    if (cp) t5.push(`Chinese punctuation present in ${targetLangNorm} body (near: …${targetClean.slice(Math.max(0, cp.index - 20), cp.index + 20)}…)`);
   } else if (targetLangNorm === 'zh-hant') {
     const fb = forbidden['zh-hant'] || [];
     for (const w of fb) {
@@ -446,6 +490,8 @@ const t5 = [];
       if (idx >= 0) t5.push(`simplified term "${w}" present in zh-hant body (near: …${targetClean.slice(Math.max(0, idx - 15), idx + 15)}…)`);
     }
   }
+  // ja: kana/kanji are legitimate; no generic CJK or Chinese-punctuation flag.
+  // Its residue control runs through the site forbidden list (T6) only.
   const residue = targetClean.match(MARKDOWN_RESIDUE_RE);
   if (residue) t5.push(`Markdown residue: ${JSON.stringify(residue[0].trim())}`);
   checks.T5 = { ok: t5.length === 0, issues: t5 };
@@ -453,15 +499,14 @@ const t5 = [];
 
   // ---- T6 term compliance --------------------------------------------------
   const t6 = [];
-  const fbTarget = (forbidden[targetLangNorm] || []).filter((w) => {
-    // en list is case-insensitive
-    return targetLangNorm === 'en' ? true : true;
-  });
+  const fbTarget = forbidden[targetLangNorm] || [];
+  const caseInsensitive = targetLangNorm === 'en' || targetLangNorm === 'de';
+  const wordBoundZh = targetLangNorm === 'zh-hant';
   const bodyLower = targetClean.toLowerCase();
   for (const w of fbTarget) {
-    const haystack = targetLangNorm === 'en' ? bodyLower : targetClean;
-    const needle = targetLangNorm === 'en' ? w.toLowerCase() : w;
-    const idx = targetLangNorm === 'zh-hant' ? findForbiddenZh(targetClean, w) : haystack.indexOf(needle);
+    const haystack = caseInsensitive ? bodyLower : targetClean;
+    const needle = caseInsensitive ? w.toLowerCase() : w;
+    const idx = wordBoundZh ? findForbiddenZh(targetClean, w) : haystack.indexOf(needle);
     if (idx >= 0) {
       const start = Math.max(0, idx - 15);
       t6.push(`forbidden term "${w}" present in ${targetLangNorm} body (near: …${targetClean.slice(start, start + 40)}…)`);
@@ -492,7 +537,7 @@ const t5 = [];
   // ---- T8 title spec -------------------------------------------------------
   const t8 = [];
   const h1 = h1s.length ? h1s[0].replace(/^#\s+/, '').trim() : '';
-  if (targetLangNorm === 'en' && CJK_RE.test(h1)) t8.push('H1 contains CJK characters');
+  if ((targetLangNorm === 'en' || targetLangNorm === 'de') && CJK_RE.test(h1)) t8.push('H1 contains CJK characters');
   if (targetLangNorm === 'zh-hant') {
     const fb = forbidden['zh-hant'] || [];
     for (const w of fb) if (h1.includes(w)) t8.push(`H1 contains simplified term "${w}"`);
@@ -538,7 +583,7 @@ const t5 = [];
   // (Draft-time 404s are accepted; existence is enforced by check_article's
   // related-links-target-exists row / T10 wiring at publish time.)
   const t10 = [];
-  for (const iss of md.articlePrefixIssues(targetClean, targetLangNorm)) {
+  for (const iss of md.articlePrefixIssues(targetClean, targetLangNorm, siteKey)) {
     t10.push(
       `internal article link must carry the ${targetLangNorm} language prefix: ${iss.href} ` +
       `(expected /${iss.expected}/, found /${iss.found}/ — same-language internal links only)`

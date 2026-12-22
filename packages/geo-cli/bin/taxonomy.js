@@ -32,7 +32,7 @@ async function main() {
   // Site loading (reads sites/<site>/.env and config) — must happen before reading env
   const siteKey = t.site.readSiteArg();
   t.site.loadSite(siteKey);
-  const appId = Number(process.env.APP_ID || 1);
+  const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
 
   const argv = process.argv.slice(2);
   const positional = [];

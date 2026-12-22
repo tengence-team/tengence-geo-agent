@@ -32,11 +32,11 @@ function resolveCurrentAppId() {
       const keys = t.site.listSites();
       if (keys.length) {
         const s = t.site.loadSite(keys[0]);
-        return parseInt(process.env.APP_ID || (s && s.env && s.env.APP_ID) || '1', 10);
+        return t.db.appId.normalizeAppId(process.env.APP_ID || (s && s.env && s.env.APP_ID) || 'tengence');
       }
     }
   } catch (_) { /* fall through to default */ }
-  return parseInt(process.env.APP_ID || '1', 10);
+  return t.db.appId.normalizeAppId(process.env.APP_ID);
 }
 
 /**

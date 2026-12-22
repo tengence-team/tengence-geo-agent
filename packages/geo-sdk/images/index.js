@@ -28,7 +28,7 @@ const { createConnection, driver } = require('../db/connection');
 
 /** Current tenant ID (default 1, matching the schema DEFAULT) */
 function appId() {
-  return parseInt(process.env.APP_ID || '1', 10);
+  return require('../db/app-id').normalizeAppId(process.env.APP_ID);
 }
 
 // config

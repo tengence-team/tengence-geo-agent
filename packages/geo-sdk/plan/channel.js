@@ -24,8 +24,8 @@ const channelState = require('../channel-state');
 const { withConn } = require('../db/connection');
 const { buildTitleIndex, lookupTitle } = require('./wechat-match');
 
-/** Default tenant: process-level APP_ID env var (default 1). */
-const DEFAULT_APP_ID = () => Number(process.env.APP_ID || 1);
+/** Default tenant: APP_ID env var (string slug). */
+const DEFAULT_APP_ID = () => require('../db/app-id').normalizeAppId(process.env.APP_ID);
 
 /**
  * Language → platform routing: which language version of an article each platform

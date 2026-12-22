@@ -34,7 +34,7 @@ function toRow(row, appId) {
   if (!row) return null;
   return {
     id: Number(row.id),
-    appId: appId == null ? (row.app_id == null ? null : Number(row.app_id)) : appId,
+    appId: appId == null ? (row.app_id == null ? null : String(row.app_id).trim()) : appId,
     platform: row.platform,
     slug: row.slug,
     lang: normalizeLang(row.lang) || row.lang,

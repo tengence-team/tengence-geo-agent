@@ -131,7 +131,7 @@ function bindSite(mode, params) {
   // Then load the target site without bootstrap so its own .env keys are picked up.
   try { sdk.site.loadSite(siteKey, { autoInit: false }); } catch { /* rely on ambient env */ }
   const S = sdk.site.loadSite(siteKey, { autoInit: true, domain });
-  process.env.APP_ID = process.env.APP_ID || (S.env && S.env.APP_ID) || '1';
+  process.env.APP_ID = process.env.APP_ID || (S.env && S.env.APP_ID) || 'tengence';
   return { site: S, siteKey: S.siteKey, domain };
 }
 

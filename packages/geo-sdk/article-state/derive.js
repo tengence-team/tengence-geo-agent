@@ -113,9 +113,18 @@ function validateTransition({ to, planStatus, article, allowDowngrade = false })
 function toArticlePatch({ to, wpPostId, publishedAt }) {
   const target = String(to || '').toLowerCase();
   if (target === STATE.WRITTEN) return { status: 'draft', wp_post_id: null, touchPublishedAt: false };
-  if (target === STATE.QUEUED) return { status: 'draft', wp_post_id: wpPostId || null, touchPublishedAt: false };
+  // wpPostId is omitted on a mirror-only state transition (e.g. markQueued keeps the
+  // source post id on the plan row, but must not repoint the article row's own post).
+  // When omitted, the article row's wp_post_id is left untouched instead of nulled.
+  if (target === STATE.QUEUED) {
+    const patch = { status: 'draft', touchPublishedAt: false };
+    if (wpPostId !== undefined) patch.wp_post_id = wpPostId || null;
+    return patch;
+  }
   if (target === STATE.PUBLISHED) {
-    return { status: 'publish', wp_post_id: wpPostId || null, touchPublishedAt: true, publishedAt: publishedAt || null };
+    const patch = { status: 'publish', touchPublishedAt: true, publishedAt: publishedAt || null };
+    if (wpPostId !== undefined) patch.wp_post_id = wpPostId || null;
+    return patch;
   }
   throw new Error(`toArticlePatch: "${to}" is not an article-level state`);
 }

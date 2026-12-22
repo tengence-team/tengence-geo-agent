@@ -45,7 +45,7 @@ const { articleUrl, appendUtm, rewriteMarkdownUtm, langFor } = require('./utm');
 const styleCheck = require('./styleCheck');
 const sanitize = require('./sanitize');
 
-const DEFAULT_APP_ID = () => Number(process.env.APP_ID || 1);
+const DEFAULT_APP_ID = () => t.db.appId.normalizeAppId(process.env.APP_ID);
 
 /**
  * Normalize a platform failure into the standard result shape so the downstream

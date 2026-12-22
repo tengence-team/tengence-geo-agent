@@ -90,7 +90,7 @@ test('initSite: creates the full skeleton once', () => {
   assert.ok(siteYaml.includes('posts: inbox'));
 
   const env = fs.readFileSync(path.join(TMP, 'www_example_com', '.env'), 'utf8');
-  assert.ok(env.includes('APP_ID=1'));
+  assert.ok(env.includes('APP_ID=www_example_com'));
 });
 
 test('initSite: idempotent and never overwrites existing files', () => {

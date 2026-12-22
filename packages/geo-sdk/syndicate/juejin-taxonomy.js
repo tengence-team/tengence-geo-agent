@@ -251,7 +251,7 @@ function buildIndex(rows) {
  * @returns {Promise<{platform:string, categories:number, tags:number, inserted:number, updated:number, syncedAt:string}>}
  */
 async function syncJuejinTaxonomy() {
-  const appId = Number(process.env.APP_ID || 1);
+  const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
   const [categories, tags] = await Promise.all([juejin.listCategories(), juejin.listAllTags()]);
   const syncedAt = nowString();
   let inserted = 0;
@@ -267,7 +267,7 @@ async function syncJuejinTaxonomy() {
 
 /** Dictionary statistics for a platform (used by the status/list tooling). */
 async function taxonomyStats() {
-  const appId = Number(process.env.APP_ID || 1);
+  const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
   let stats;
   await t.db.withConn(async (conn) => {
     stats = {
@@ -286,7 +286,7 @@ async function taxonomyStats() {
  * @param {{siteDir?:string, autoSync?:boolean}} opts
  */
 async function prepareJuejinTaxonomy({ siteDir = null, autoSync = true } = {}) {
-  const appId = Number(process.env.APP_ID || 1);
+  const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
   const aliases = mergeAliases(readSiteOverride(siteDir));
   const overrideFile = siteDir ? path.join(siteDir, 'juejin-taxonomy.json') : null;
 

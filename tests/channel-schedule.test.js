@@ -36,6 +36,9 @@ before(() => {
   site.setSitesRoot(TMP);
   process.env.DB_DRIVER = 'sqlite';
   process.env.DB_PATH = DB;
+  // Pin the synthetic tenant so the site .env (APP_ID=<key>) cannot leak into the
+  // global and desync the raw-SQL seeds from the service-written channel rows.
+  process.env.APP_ID = 'tengence';
   site.initSite({ key: 'tengence_test', domain: 'www.tengence.com' });
 });
 
@@ -64,7 +67,7 @@ async function seedArticle(slug, { title = slug, lang = 'zh-hans', order = 1 } =
   await withConn(async (conn) => {
     await conn.query(
       `INSERT INTO tengence_geo_articles (app_id, slug, title, lang, content_longtext, target_keywords, status, wp_post_id)
-       VALUES (1, ?, ?, ?, ?, ?, 'publish', ?)`,
+       VALUES ('tengence', ?, ?, ?, ?, ?, 'publish', ?)`,
       [slug, title, lang, `# ${title}\nbody text`, 'geo,seo', wpPostId]
     );
   });
@@ -120,7 +123,7 @@ test('schedule: getById / del by id / del by key / markLastRun', async () => {
   assert.equal(got.platform, 'tencent');
 
   await withConn(async (conn) => {
-    await scheduleRepo.markLastRun(conn, 1, a.id, '2026-10-11 14:45:00');
+    await scheduleRepo.markLastRun(conn, 'tengence', a.id, '2026-10-11 14:45:00');
   });
   const stamped = await cs.get(a.id);
   assert.equal(stamped.last_run_at, '2026-10-11 14:45:00');
@@ -236,14 +239,14 @@ test('repo.appendNotes preserves existing notes (audit reason / stale flags)', a
   });
   let row;
   await withConn(async (conn) => {
-    const rows = await planRepo.list(conn, 1, { platform: 'csdn' });
+    const rows = await planRepo.list(conn, 'tengence', { platform: 'csdn' });
     row = rows.find((r) => r.slug === 'append-notes-test');
     assert.ok(row, 'row exists');
-    await planRepo.appendNotes(conn, 1, row.id, '审核未通过（CSDN），原因请查看后台');
-    await planRepo.appendNotes(conn, 1, row.id, '审核超时 >24h 未定论');
+    await planRepo.appendNotes(conn, 'tengence', row.id, '审核未通过（CSDN），原因请查看后台');
+    await planRepo.appendNotes(conn, 'tengence', row.id, '审核超时 >24h 未定论');
   });
   await withConn(async (conn) => {
-    const rows = await planRepo.list(conn, 1, { platform: 'csdn' });
+    const rows = await planRepo.list(conn, 'tengence', { platform: 'csdn' });
     const final = rows.find((r) => r.slug === 'append-notes-test');
     assert.ok(final.notes.includes('审核未通过'), 'first note preserved');
     assert.ok(final.notes.includes('审核超时 >24h'), 'second note appended');

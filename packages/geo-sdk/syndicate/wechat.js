@@ -500,7 +500,7 @@ async function probeCoverUrl(url, { timeoutMs = 2500, cache = true } = {}) {
 }
 
 async function prepareArticle(conn, slug, siteDomain, overrides = {}) {
-  const APP_ID = process.env.APP_ID || '1';
+  const APP_ID = process.env.APP_ID || 'tengence';
 
   console.log(`\n📄 Processing article: ${slug}`);
 
@@ -823,7 +823,7 @@ async function syncWechat({ slugs, dryRun = false, shouldPublish = false, siteKe
     // sort by publish time descending unless keepOrder is set (1st slug = headline)
     const articlesMeta = [];
     for (const slug of slugs) {
-      const detail = await t.db.articles.getDetail(conn, process.env.APP_ID || '1', slug, 'zh-hans');
+      const detail = await t.db.articles.getDetail(conn, process.env.APP_ID || 'tengence', slug, 'zh-hans');
       if (!detail) throw new Error(`Article not found: ${slug}`);
       articlesMeta.push({ slug, publishedAt: detail.published_at || detail.lastmod || 0 });
     }
@@ -836,7 +836,7 @@ async function syncWechat({ slugs, dryRun = false, shouldPublish = false, siteKe
 
     if (dryRun) {
       for (const slug of sortedSlugs) {
-        const detail = await t.db.articles.getDetail(conn, process.env.APP_ID || '1', slug, 'zh-hans');
+        const detail = await t.db.articles.getDetail(conn, process.env.APP_ID || 'tengence', slug, 'zh-hans');
         console.log(`  - ${slug} | ${detail.title}`);
       }
       console.log('\n[dry-run] done');
@@ -1038,7 +1038,7 @@ async function syncProgressFromWechat({ siteKey, dryRun = false, fetchers } = {}
       }
       let title = null;
       try {
-        const detail = await t.db.articles.getDetail(conn, process.env.APP_ID || '1', row.slug, row.lang || 'zh-hans');
+        const detail = await t.db.articles.getDetail(conn, process.env.APP_ID || 'tengence', row.slug, row.lang || 'zh-hans');
         title = (detail && detail.title) || null;
       } catch (_) {
         title = null;
@@ -1066,7 +1066,7 @@ async function syncProgressFromWechat({ siteKey, dryRun = false, fetchers } = {}
         if (!dryRun) {
           // 状态统一走 channel-state（唯一入口）。对账以平台实况为准，故 force。
           await require('../channel-state').setState({
-            appId: Number(process.env.APP_ID || 1),
+            appId: t.db.appId.normalizeAppId(process.env.APP_ID),
             id: row.id,
             to: 'published',
             draftIds: row.draft_ids,
@@ -1075,7 +1075,7 @@ async function syncProgressFromWechat({ siteKey, dryRun = false, fetchers } = {}
             conn,
           });
           if (pubMatch.matches[0]) {
-            await channelRepo.setArticleId(conn, Number(process.env.APP_ID || 1), row.id, pubMatch.matches[0]);
+            await channelRepo.setArticleId(conn, t.db.appId.normalizeAppId(process.env.APP_ID), row.id, pubMatch.matches[0]);
           }
         }
         report.upgraded.push({ id: row.id, period: row.period, from: 'draft', to: 'published', articleId: pubMatch.matches[0] || null });
@@ -1089,7 +1089,7 @@ async function syncProgressFromWechat({ siteKey, dryRun = false, fetchers } = {}
         }
         const mediaId = draftMatch.matches[0];
         if (!dryRun) {
-          await channelRepo.appendDraftIds(conn, Number(process.env.APP_ID || 1), row.id, [mediaId]);
+          await channelRepo.appendDraftIds(conn, t.db.appId.normalizeAppId(process.env.APP_ID), row.id, [mediaId]);
         }
         report.backfilled.push({ id: row.id, period: row.period, mediaId, reason: 'title uniquely matched a draft message' });
         continue;
@@ -1097,7 +1097,7 @@ async function syncProgressFromWechat({ siteKey, dryRun = false, fetchers } = {}
       // d) no evidence anywhere → terminal, never re-send
       if (!dryRun) {
         await require('../channel-state').setState({
-          appId: Number(process.env.APP_ID || 1),
+          appId: t.db.appId.normalizeAppId(process.env.APP_ID),
           id: row.id,
           to: 'deleted',
           reason: '对账：草稿箱与发表记录均无此篇（draft_ids 为空），判 deleted 终态；如确认从未发出，人工改回 todo 才会重发',
@@ -1106,7 +1106,7 @@ async function syncProgressFromWechat({ siteKey, dryRun = false, fetchers } = {}
         });
         await channelRepo.appendNotes(
           conn,
-          Number(process.env.APP_ID || 1),
+          t.db.appId.normalizeAppId(process.env.APP_ID),
           row.id,
           `[对账 ${new Date().toISOString()}] 草稿箱与发表记录均无此篇（draft_ids 为空），判 deleted 终态；如确认从未发出，人工改回 todo 才会重发`
         );

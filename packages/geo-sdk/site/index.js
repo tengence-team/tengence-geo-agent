@@ -8,3 +8,4 @@
  */
 
 module.exports = require('./config');
+Object.assign(module.exports, require('./context'));

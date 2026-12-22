@@ -50,7 +50,7 @@ async function main() {
 
   const cmd = positionals[0] || 'list';
   const channelKey = positionals[1];
-  const appId = t.db.appId.normalizeAppId(flags['app-id'] || process.env.APP_ID || '1');
+  const appId = t.db.appId.normalizeAppId(flags['app-id'] || process.env.APP_ID || 'tengence');
 
   await t.db.withConn(async (conn) => {
     if (cmd === 'list') {

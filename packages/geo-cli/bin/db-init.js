@@ -15,7 +15,7 @@ const t = require('@tengence/geo-sdk');
 // Load site config (--site <key>): reads DB credentials / APP_ID from <site>/.env
 const SITE = t.site.loadSite();
 
-const APP_ID = parseInt(process.env.APP_ID || '1');
+const APP_ID = t.db.appId.normalizeAppId(process.env.APP_ID);
 const DRIVER = t.db.driver();
 
 async function initSqlite({ shouldDrop }) {

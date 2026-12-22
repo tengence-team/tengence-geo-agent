@@ -143,7 +143,7 @@ async function loadGeoConfig(mdFile, slug, lang) {
     }
   }
 
-  const appId = Number(process.env.APP_ID || 1);
+  const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
   if (slug) {
     try {
       const geo = await t.db.withConn(async (conn) => {
@@ -202,7 +202,7 @@ async function applyFeaturedImage(postId, featuredImageUrl) {
  */
 async function loadPlanTaxonomy(slug, lang) {
   if (!slug) return { category: null, tags: [] };
-  const appId = Number(process.env.APP_ID || 1);
+  const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
   try {
     return await t.db.withConn(async (conn) => {
       const [rows] = await conn.query(
@@ -271,7 +271,7 @@ function line() {
  *     meta_description must be 165–175 characters when provided.
  */
 async function metaOnlyUpdate(options) {
-  const appId = Number(process.env.APP_ID || 1);
+  const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
   const desc = String(options.metaDesc || '').trim();
   const title = String(options.metaTitle || '').trim();
   const postTitle = String(options.postTitle || '').trim();
@@ -564,7 +564,7 @@ async function main() {
   if (synced.changed.length) {
     console.log(`✓ GEO follows Markdown: ${synced.changed.join(' / ')}`);
   }
-  const htmlContent = buildPostHtml(markdownContent, geo, options.lang);
+  const htmlContent = buildPostHtml(markdownContent, geo, options.lang, options.site);
   console.log(`✓ Converted, HTML length: ${htmlContent.length}`);
   // Report with the SSOT heading predicates (Simplified + Traditional + English).
   // The previous hardcoded `关键要点` / `常见问题` strings reported "false" for a

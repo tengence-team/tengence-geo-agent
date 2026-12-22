@@ -32,7 +32,7 @@ const fs = require('fs');
 const path = require('path');
 
 const SITE = t.site.loadSite();
-const APP_ID = Number(process.env.APP_ID || 1);
+const APP_ID = t.db.appId.normalizeAppId(process.env.APP_ID);
 
 function usage() {
   console.log(`

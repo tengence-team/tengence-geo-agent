@@ -2,19 +2,25 @@
 /**
  * app_id normalization (db domain)
  * ============================================================================
- * Multi-tenant app_id travels as a STRING slug through the code and the new
- * channel/app/diagnosis/plan/task tables. SQLite TEXT affinity stores an inserted
+ * Multi-tenant app_id travels as a STRING slug (e.g. `tengence`, `greatemat`)
+ * through the code and every table. SQLite TEXT affinity stores an inserted
  * numeric 1 as TEXT "1", and a numeric-bound `app_id = ?` comparison does NOT match
- * a TEXT column value — so every repository entry point normalizes app_id to a
+ * a TEXT column value — so every entry point normalizes app_id to a trimmed
  * string before binding.
  *
- * The legacy INTEGER/BIGINT columns are unaffected: they coerce a string '1' to
- * numeric 1 on both SQLite and MySQL, so a single string representation is
- * compatible with both old and new tables.
+ * v14 (2026-12-22): legacy INTEGER/BIGINT app_id columns were rebuilt to TEXT and
+ * the former default tenant `1` was renamed `tengence` by the one-off script
+ * scripts/migrate-appid-text-2026-12-22.js.
  * ============================================================================
  */
 
-const DEFAULT_APP_ID = '1';
+/**
+ * Default legacy tenant slug. The former numeric tenant `1` was renamed
+ * `tengence` by scripts/migrate-appid-text-2026-12-22.js, so the safety-net
+ * fallback matches the renamed legacy tenant rather than the obsolete `1`.
+ * @type {string}
+ */
+const DEFAULT_APP_ID = 'tengence';
 
 /**
  * Normalize a tenant app_id to its canonical string form.

@@ -36,6 +36,7 @@ before(() => {
   site.setSitesRoot(TMP);
   process.env.DB_DRIVER = 'sqlite';
   process.env.DB_PATH = DB;
+  process.env.APP_ID = 'tengence';
   site.initSite({ key: 'tengence_test', domain: 'www.tengence.com' });
 });
 
@@ -56,7 +57,7 @@ async function seedArticle(slug, title, lang = 'zh-hans') {
   await withConn(async (conn) => {
     await conn.query(
       `INSERT INTO tengence_geo_articles (app_id, slug, title, lang, content_longtext, target_keywords, status)
-       VALUES (1, ?, ?, ?, ?, ?, 'publish')`,
+       VALUES ('tengence', ?, ?, ?, ?, ?, 'publish')`,
       [slug, title, lang, `# ${title}\nbody`, 'geo']
     );
   });
@@ -64,12 +65,12 @@ async function seedArticle(slug, title, lang = 'zh-hans') {
 
 async function seedPlanRow(rec) {
   return withConn(async (conn) =>
-    repo.upsert(conn, 1, { platform: 'wechat', lang: 'zh-hans', status: 'draft', ...rec })
+    repo.upsert(conn, 'tengence', { platform: 'wechat', lang: 'zh-hans', status: 'draft', ...rec })
   );
 }
 
 async function getRow(id) {
-  return withConn(async (conn) => repo.getById(conn, 1, id));
+  return withConn(async (conn) => repo.getById(conn, 'tengence', id));
 }
 
 // ============================ title matcher ============================
@@ -104,7 +105,7 @@ test('P1: upsert without draft_ids keeps the existing media_id', async () => {
   const a = await seedPlanRow({ slug: 'a', draft_ids: ['media-1'], period: '第1期' });
   // a later, unrelated upsert (status/topic change) must NOT wipe the media_id
   await withConn(async (conn) =>
-    repo.upsert(conn, 1, { platform: 'wechat', slug: 'a', lang: 'zh-hans', status: 'draft', topic: 'new topic' })
+    repo.upsert(conn, 'tengence', { platform: 'wechat', slug: 'a', lang: 'zh-hans', status: 'draft', topic: 'new topic' })
   );
   const row = await getRow(a.id);
   assert.deepEqual(row.draft_ids, ['media-1'], 'media_id must survive an unrelated upsert');
@@ -114,7 +115,7 @@ test('P1: upsert without draft_ids keeps the existing media_id', async () => {
 test('P1: append_draft_ids merges and de-duplicates', async () => {
   const a = await seedPlanRow({ slug: 'b', draft_ids: ['media-1'] });
   await withConn(async (conn) =>
-    repo.upsert(conn, 1, { platform: 'wechat', slug: 'b', lang: 'zh-hans', append_draft_ids: ['media-1', 'media-2'] })
+    repo.upsert(conn, 'tengence', { platform: 'wechat', slug: 'b', lang: 'zh-hans', append_draft_ids: ['media-1', 'media-2'] })
   );
   const row = await getRow(a.id);
   assert.deepEqual(row.draft_ids, ['media-1', 'media-2']);
@@ -123,7 +124,7 @@ test('P1: append_draft_ids merges and de-duplicates', async () => {
 test('P1: explicit draft_ids array still overwrites (caller intent)', async () => {
   const a = await seedPlanRow({ slug: 'c', draft_ids: ['media-1'] });
   await withConn(async (conn) =>
-    repo.upsert(conn, 1, { platform: 'wechat', slug: 'c', lang: 'zh-hans', draft_ids: [] })
+    repo.upsert(conn, 'tengence', { platform: 'wechat', slug: 'c', lang: 'zh-hans', draft_ids: [] })
   );
   assert.deepEqual((await getRow(a.id)).draft_ids, []);
 });

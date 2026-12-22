@@ -31,7 +31,7 @@ const t = require('@tengence/geo-sdk');
 // Load site config (--site <key>, default tengence): reads DB credentials from sites/<site>/.env
 t.site.loadSite();
 
-const APP_ID = process.env.APP_ID || 1;
+const APP_ID = t.db.appId.normalizeAppId(process.env.APP_ID);
 
 // Reuse the SDK's content.md (public exports unchanged)
 const {

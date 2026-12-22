@@ -39,6 +39,7 @@ before(() => {
   site.setSitesRoot(TMP);
   process.env.DB_DRIVER = 'sqlite';
   process.env.DB_PATH = DB;
+  process.env.APP_ID = 'tengence';
   site.initSite({ key: 'tengence_test', domain: 'www.tengence.com' });
 });
 
@@ -48,7 +49,7 @@ after(() => {
 });
 
 async function listFailed(platform) {
-  return t.db.withConn((conn) => channelPlan.list(conn, 1, { platform, status: 'failed' }));
+  return t.db.withConn((conn) => channelPlan.list(conn, 'tengence', { platform, status: 'failed' }));
 }
 
 test('recordPublish persists a structured platform error (object) + context', async () => {
@@ -98,7 +99,7 @@ test('a successful outcome writes no error and no failed_at', async () => {
   await t.db.withConn(async (conn) => {
     await recordPublish({ platform: 'juejin', slug: 'ok-1', status: 'published', draftId: '999' });
   });
-  const rows = await t.db.withConn((conn) => channelPlan.list(conn, 1, { platform: 'juejin', slug: 'ok-1' }));
+  const rows = await t.db.withConn((conn) => channelPlan.list(conn, 'tengence', { platform: 'juejin', slug: 'ok-1' }));
   const r = rows.find((x) => x.slug === 'ok-1');
   assert.ok(r, 'row should exist');
   assert.equal(r.error_code, null);

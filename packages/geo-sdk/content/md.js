@@ -23,6 +23,7 @@ const marked = require('marked');
 const yaml = require('js-yaml');
 const { loadSite } = require('../site/config');
 const { normalizeLang } = require('../wp/termnames'); // language codes unified: zh-hans/zh-hant/en (wp/termnames.js)
+const siteCtx = require('../site/context'); // per-site domain/language context (multi-tenant)
 
 // ==================== site domain (lazy cache) ====================
 
@@ -438,19 +439,23 @@ const GEO_BLOCK_LABELS = {
   'zh-hans': { takeaways: '关键要点', faq: '常见问题', q: '问', a: '答', sep: '：', blog: '博客' },
   'zh-hant': { takeaways: '關鍵要點', faq: '常見問題', q: '問', a: '答', sep: '：', blog: '網誌' },
   'en': { takeaways: 'Key Takeaways', faq: 'FAQ', q: 'Q', a: 'A', sep: ': ', blog: 'Blog' },
+  'de': { takeaways: 'Kernaussagen', faq: 'Häufig gestellte Fragen', q: 'F', a: 'A', sep: ': ', blog: 'Blog' },
+  'ja': { takeaways: '重要なポイント', faq: 'よくある質問', q: 'Q', a: 'A', sep: '：', blog: 'ブログ' },
 };
 
 /**
  * Resolve the copy labels for one article language.
  * Unknown / missing language falls back to the site default (zh-hans) — never throws,
  * so every existing 2-argument call site keeps its current output byte-for-byte.
- * @param {string} [lang] geo language code (zh-hans | zh-hant | en, accepts zh-hant/zh-tw/en)
+ * @param {string} [lang] geo language code (zh-hans | zh-hant | en | de | ja)
  * @returns {{takeaways:string, faq:string, q:string, a:string, sep:string, blog:string}}
  */
 function geoBlockLabels(lang) {
   const k = String(lang == null ? '' : lang).trim().toLowerCase();
-  if (k === 'zh-hant' || k === 'zh-hant' || k === 'zh-tw') return GEO_BLOCK_LABELS['zh-hant'];
+  if (k === 'zh-hant' || k === 'zh-tw') return GEO_BLOCK_LABELS['zh-hant'];
   if (k === 'en' || k.startsWith('en-')) return GEO_BLOCK_LABELS['en'];
+  if (k === 'de' || k.startsWith('de-')) return GEO_BLOCK_LABELS['de'];
+  if (k === 'ja' || k.startsWith('ja-')) return GEO_BLOCK_LABELS['ja'];
   return GEO_BLOCK_LABELS['zh-hans'];
 }
 
@@ -661,13 +666,13 @@ function composeBody(html, geo, lang) {
  *   the injected fallback blocks; omit for Simplified Chinese content
  * @returns {string} body HTML ready to write into WP
  */
-function buildPostHtml(markdown, geo, lang) {
+function buildPostHtml(markdown, geo, lang, ctxOrKey) {
   let html = markdownToHtml(mermaidFencesToMerpress(markdown));
   // 2026-10-06: internal-link language prefix + CTA list layout are normalized on the
   // single WP write exit, so every publish path (publish_from_db / publish_update_article /
   // publish_update_fields-with-md) emits same-language internal links and a legible CTA.
   html = normalizeCtaBlock(html, lang);
-  html = normalizeInternalArticleLinks(html, lang);
+  html = normalizeInternalArticleLinks(html, lang, ctxOrKey);
   return composeBody(html, geo || {}, lang);
 }
 
@@ -682,29 +687,54 @@ function buildPostHtml(markdown, geo, lang) {
 // 微信/CSDN/掘金渠道改写共用 markdownToHtml，渠道规则要求相关阅读保持站外裸链。
 // 幂等：已带正确前缀 / 已是列表的区块改写后逐字节不变。
 
-/** 文章语言 → URL 语言前缀（语言码统一：zh-hans/zh-hant/en，直用）。 */
+/** Escape a literal for use inside a RegExp. */
+function escapeRe(s) {
+  return String(s == null ? '' : s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Resolve the optional per-site link context (site key or context object). */
+function linkCtx(input) {
+  return siteCtx.resolveContext(input);
+}
+
+/** Regex-safe on-site domain source: scheme-optional, www. optional. */
+function domainAlt(domain) {
+  return '(?:https?:)?\\/\\/(?:www\\.)?' + escapeRe(domain);
+}
+
+/** Regex-safe language-segment alternation built from the context langs. */
+function langAlt(langs) {
+  return langs.map(escapeRe).join('|');
+}
+
+/** 文章语言 → URL 语言前缀（语言码直用；de/ja 直通，未知回退默认语言）。 */
 function langToPrefix(lang) {
   const k = String(lang == null ? '' : lang).trim().toLowerCase();
   const mapped = normalizeLang(k);
-  return mapped === 'en' || mapped === 'zh-hant' || mapped === 'zh-hans' ? mapped : 'zh-hans';
+  if (mapped === 'en' || mapped === 'zh-hant' || mapped === 'zh-hans') return mapped;
+  if (k === 'de' || k === 'ja') return k;
+  return 'zh-hans';
 }
-
-/** 站内文章链接 URL（含语言段）。group1 = 语言段（可无），group2 = slug。 */
-const TEN_ARTICLE_URL_RE = /(?:https?:)?\/\/(?:www\.)?tengence\.com\/((?:zh-hans|zh-hant|en)\/)?blog\/article\/([a-z0-9][a-z0-9-]*)\/?/gi;
 
 /**
  * 站内文章内链无条件带文章自身语言前缀。
- * 只作用于 `tengence.com/blog/article/<slug>/` 形态（裸 URL / 错误前缀 / 正确前缀），
+ * 只作用于 `<domain>/blog/article/<slug>/` 形态（裸 URL / 错误前缀 / 正确前缀），
  * 其他站内路径（/contact-us、/console/…）与站外链接一律不动。
  * @param {string} html WP 正文 HTML
- * @param {string} [lang] 文章语言（zh-hans | en | zh-hant，接受插件码）
+ * @param {string} [lang] 文章语言（接受插件码）
+ * @param {string|object} [ctxOrKey] 站点 key 或上下文（缺省回退 tengence 默认）
  * @returns {string} 归一化后的 HTML（幂等）
  */
-function normalizeInternalArticleLinks(html, lang) {
+function normalizeInternalArticleLinks(html, lang, ctxOrKey) {
+  const ctx = linkCtx(ctxOrKey);
   const prefix = langToPrefix(lang);
+  const re = new RegExp(
+    `href=["']${domainAlt(ctx.domain)}\\/(?:(?:${langAlt(ctx.langs)})\\/)?blog\\/article\\/([a-z0-9][a-z0-9-]*)\\/?["']`,
+    'gi'
+  );
   return String(html || '').replace(
-    /href=["'](?:https?:)?\/\/(?:www\.)?tengence\.com\/(?:(?:zh-hans|zh-hant|en)\/)?blog\/article\/([a-z0-9][a-z0-9-]*)\/?["']/gi,
-    (m, slug) => `href="https://www.tengence.com/${prefix}/blog/article/${slug}/"`
+    re,
+    (m, slug) => `href="https://www.${ctx.domain}/${prefix}/blog/article/${slug}/"`
   );
 }
 
@@ -761,37 +791,35 @@ function extractUrls(text) {
 }
 
 /**
- * 归一化用于门禁比对的站内文章链接：剥离语言段（zh-hans|zh-hant|en），
- * 跨语言指向视为同一目标（T2 据此不再误报译文的语言前缀差异）。
- * 非站内文章链接原样返回。
+ * 归一化用于门禁比对的站内文章链接：剥离语言段，跨语言指向视为同一目标
+ * （T2 据此不再误报译文的语言前缀差异）。非站内文章链接原样返回。
+ * @param {string} u
+ * @param {string|object} [ctxOrKey] 站点 key 或上下文（缺省回退 tengence 默认）
  */
-function normalizeArticleUrlForCompare(u) {
-  return String(u || '').replace(
-    /^((?:https?:)?\/\/(?:www\.)?tengence\.com)\/(?:zh-hans|zh-hant|en)\/blog\/article\//,
-    '$1/blog/article/'
+function normalizeArticleUrlForCompare(u, ctxOrKey) {
+  const ctx = linkCtx(ctxOrKey);
+  const re = new RegExp(
+    `^(${domainAlt(ctx.domain)})\\/(?:${langAlt(ctx.langs)})\\/blog\\/article\\/`,
+    'i'
   );
+  return String(u || '').replace(re, '$1/blog/article/');
 }
 
 /**
- * 归一化用于译文比对的站内链接：剥离任意 tengence.com 站内路径的语言段
- * （zh-hans|zh-hant|en），跨语言指向同一页面视为同一目标。覆盖文章链接、
- * 频道列表页与 CTA 页面链接；非站内链接（外部源站等）原样返回。
+ * 归一化用于译文比对的站内链接：剥离任意站内路径的语言段，跨语言指向同一
+ * 页面视为同一目标。覆盖文章链接、频道列表页与 CTA 页面链接；非站内链接
+ * （外部源站等）原样返回。
+ * @param {string} u
+ * @param {string|object} [ctxOrKey] 站点 key 或上下文（缺省回退 tengence 默认）
  */
-function normalizeInternalUrlForCompare(u) {
-  return String(u || '').replace(
-    /^((?:https?:)?\/\/(?:www\.)?tengence\.com)\/(?:zh-hans|zh-hant|en)\//,
-    '$1/'
+function normalizeInternalUrlForCompare(u, ctxOrKey) {
+  const ctx = linkCtx(ctxOrKey);
+  const re = new RegExp(
+    `^(${domainAlt(ctx.domain)})\\/(?:${langAlt(ctx.langs)})\\/`,
+    'i'
   );
+  return String(u || '').replace(re, '$1/');
 }
-
-/**
- * 站内绝对链接（语言段可缺省）：group1 = 语言段，group2 = 域名之后的路径。
- * 用于"内链语言必须与文章语言一致"的 SSOT 判定（文章内链 + 其它站内页面）。
- */
-const TEN_INTERNAL_URL_RE = /(?:https?:)?\/\/(?:www\.)?tengence\.com\/(?:(zh-hans|zh-hant|en)\/)?([^\s)\]"'<>]*)/gi;
-
-/** 相对站内文章链接：group1 = 前置分隔符，group2 = 语言段，group3 = slug */
-const REL_ARTICLE_RE = /(^|[^A-Za-z0-9:.\/_-])\/(?:(zh-hans|zh-hant|en)\/)?blog\/article\/([a-z0-9][a-z0-9-]*)(?:\/?)(?![a-z0-9-])/gi;
 
 /** 资产 / 后台路径不是"页面内链"，语言段规则不适用 */
 const NON_PAGE_PATH_RE = /^(?:wp-(?:content|includes|json|admin)|assets|static|uploads|media|images|favicon|robots|sitemap)/i;
@@ -805,25 +833,30 @@ function stripFencedCode(text) {
  * 站内内链语言的 SSOT 判定（写稿门禁 / 发布门禁 / 译文 T10 / 历史修复共用）。
  *
  * 规则：一条站内链接的语言段必须等于文章自身语言。
- *  - 文章链接 `tengence.com/<lang>/blog/article/<slug>/`：
+ *  - 文章链接 `<domain>/<lang>/blog/article/<slug>/`：
  *      缺语言段（裸链，落到默认语言）或写成别的语言 → hard（article-missing-lang /
  *      article-wrong-lang）。这正是"简体文章链到英文页"的线上缺陷。
- *  - 其它站内页面 `tengence.com/<lang>/…`：语言段与文章语言不一致 → hard
+ *  - 其它站内页面 `<domain>/<lang>/…`：语言段与文章语言不一致 → hard
  *      （page-wrong-lang）；缺语言段 → soft（页面可能语言无关，只提示不拦）。
  *  - 资产 / 后台路径不判定；代码块内的示例 URL 不判定。
  *
  * @param {string} text Markdown 或 HTML 正文
- * @param {string} lang 文章语言（zh-hans | zh-hant | en）
+ * @param {string} lang 文章语言
+ * @param {string|object} [ctxOrKey] 站点 key 或上下文（缺省回退 tengence 默认）
  * @returns {{hard: Array<object>, soft: Array<object>}}
  */
-function internalLinkLanguageIssues(text, lang) {
+function internalLinkLanguageIssues(text, lang, ctxOrKey) {
+  const ctx = linkCtx(ctxOrKey);
   const expected = langToPrefix(lang);
   const clean = stripFencedCode(text);
   const hard = [];
   const soft = [];
   let m;
-  const re = new RegExp(TEN_INTERNAL_URL_RE.source, 'gi');
-  while ((m = re.exec(clean)) !== null) {
+  const internalRe = new RegExp(
+    `${domainAlt(ctx.domain)}\\/(?:(${langAlt(ctx.langs)})\\/)?([^\\s)\\]"''<>]*)`,
+    'gi'
+  );
+  while ((m = internalRe.exec(clean)) !== null) {
     const found = String(m[1] || '').toLowerCase();
     const rest = String(m[2] || '');
     const pathOnly = rest.split(/[?#]/)[0];
@@ -851,8 +884,11 @@ function internalLinkLanguageIssues(text, lang) {
   // same defect as absolute ones: no prefix means "fall through to the default language".
   // The leading delimiter keeps this from double-counting absolute URLs (there the
   // character before the slash is a domain character, which this pattern rejects).
-  const rel = new RegExp(REL_ARTICLE_RE.source, 'gi');
-  while ((m = rel.exec(clean)) !== null) {
+  const relRe = new RegExp(
+    `(^|[^A-Za-z0-9:.\\/_-])\\/(?:(${langAlt(ctx.langs)})\\/)?blog\\/article\\/([a-z0-9][a-z0-9-]*)(?:\\/?)(?![a-z0-9-])`,
+    'gi'
+  );
+  while ((m = relRe.exec(clean)) !== null) {
     const delim = m[1] || '';
     const found = String(m[2] || '').toLowerCase();
     const slug = String(m[3] || '').toLowerCase();
@@ -869,13 +905,33 @@ function internalLinkLanguageIssues(text, lang) {
 }
 
 /**
+ * Collect every on-site article slug referenced in the text (absolute URLs only),
+ * regardless of language prefix. Used by the target-existence gate.
+ * @param {string} text Markdown 或 HTML 文本
+ * @param {string|object} [ctxOrKey] 站点 key 或上下文（缺省回退 tengence 默认）
+ * @returns {string[]} unique lowercased slugs
+ */
+function extractArticleSlugs(text, ctxOrKey) {
+  const ctx = linkCtx(ctxOrKey);
+  const re = new RegExp(
+    `${domainAlt(ctx.domain)}\\/(?:${langAlt(ctx.langs)}\\/)?blog\\/article\\/([a-z0-9][a-z0-9-]*)\\/?`,
+    'gi'
+  );
+  const out = new Set();
+  let m;
+  while ((m = re.exec(String(text || ''))) !== null) out.add(m[1].toLowerCase());
+  return [...out];
+}
+
+/**
  * 站内文章链接的语言前缀问题清单。
  * 返回 [{href, slug, expected, found}]；found 缺失（裸链）或非本文语言前缀时列入。
  * @param {string} text Markdown 或 HTML 文本
  * @param {string} lang 文章语言
+ * @param {string|object} [ctxOrKey] 站点 key 或上下文（缺省回退 tengence 默认）
  */
-function articlePrefixIssues(text, lang) {
-  return internalLinkLanguageIssues(text, lang)
+function articlePrefixIssues(text, lang, ctxOrKey) {
+  return internalLinkLanguageIssues(text, lang, ctxOrKey)
     .hard.filter((x) => x.kind === 'article-missing-lang' || x.kind === 'article-wrong-lang')
     .map((x) => ({ href: x.href, slug: x.slug, expected: x.expected, found: x.found }));
 }
@@ -1005,14 +1061,23 @@ function fixMalformedLinks(text, lang) {
   return out;
 }
 
-function rewriteInternalArticleLinks(text, lang) {
+function rewriteInternalArticleLinks(text, lang, ctxOrKey) {
+  const ctx = linkCtx(ctxOrKey);
   const prefix = langToPrefix(lang);
+  const absRe = new RegExp(
+    `((?:${domainAlt(ctx.domain)})\\/)(?:(?:${langAlt(ctx.langs)})\\/)?blog\\/article\\/([a-z0-9][a-z0-9-]*)(?:(\\/)?)(?![a-z0-9-])`,
+    'gi'
+  );
   let out = String(text || '').replace(
-    /((?:https?:)?\/\/(?:www\.)?tengence\.com\/)(?:(?:zh-hans|zh-hant|en)\/)?blog\/article\/([a-z0-9][a-z0-9-]*)(?:(\/)?)(?![a-z0-9-])/gi,
+    absRe,
     (m0, host, slug) => `${host}${prefix}/blog/article/${slug}/`
   );
   // relative form: keep the delimiter, normalise the language segment
-  out = out.replace(REL_ARTICLE_RE, (m0, delim, _lang, slug) => `${delim}/${prefix}/blog/article/${slug}/`);
+  const relRe = new RegExp(
+    `(^|[^A-Za-z0-9:.\\/_-])\\/(?:(${langAlt(ctx.langs)})\\/)?blog\\/article\\/([a-z0-9][a-z0-9-]*)(?:\\/?)(?![a-z0-9-])`,
+    'gi'
+  );
+  out = out.replace(relRe, (m0, delim, _lang, slug) => `${delim}/${prefix}/blog/article/${slug}/`);
   return out;
 }
 
@@ -1085,7 +1150,7 @@ function normalizeHeading(text) {
  * silently lost its takeaways / FAQ / citations blocks on ingest (2026-10-05).
  */
 function isTakeawaysHeading(text) {
-  return /^(关键要点|核心要点|要点速览|關鍵要點|核心要點|要點速覽|Key Takeaways)$/.test(
+  return /^(关键要点|核心要点|要点速览|關鍵要點|核心要點|要點速覽|Key Takeaways|Kernaussagen|重要なポイント)$/.test(
     normalizeHeading(text)
   );
 }
@@ -1098,8 +1163,12 @@ function isFaqHeading(text) {
     t === '常見問題' ||
     t === 'FAQ' ||
     t === 'Frequently Asked Questions' ||
+    t === 'Häufig gestellte Fragen' ||
+    t === 'よくある質問' ||
     /常见问题$/.test(t) ||
-    /常見問題$/.test(t)
+    /常見問題$/.test(t) ||
+    /Häufig gestellte Fragen$/.test(t) ||
+    /よくある質問$/.test(t)
   );
 }
 
@@ -1678,6 +1747,7 @@ module.exports = {
   normalizeArticleUrlForCompare,
   normalizeInternalUrlForCompare,
   articlePrefixIssues,
+  extractArticleSlugs,
   malformedLinkSyntax,
   bodyLanguageIssue,
   fixMalformedLinks,

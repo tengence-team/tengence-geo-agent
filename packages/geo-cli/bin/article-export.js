@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '..', '..');
 const t = require('@tengence/geo-sdk');
 
 t.site.loadSite();
-const APP_ID = Number(process.env.APP_ID || 1);
+const APP_ID = t.db.appId.normalizeAppId(process.env.APP_ID);
 
 function parseArgs(argv) {
   const { positionals, flags } = t.cli.args.parse(

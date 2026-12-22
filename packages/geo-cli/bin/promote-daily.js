@@ -30,7 +30,7 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const t = require('@tengence/geo-sdk');
-const APP_ID = Number(process.env.APP_ID || 1);
+const APP_ID = t.db.appId.normalizeAppId(process.env.APP_ID);
 
 // ---------------------------------------------------------------- args
 function parseArgs(argv) {

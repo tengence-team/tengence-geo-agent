@@ -42,7 +42,7 @@ const { saveArticleToDatabase } = require('./article-save');
 const SITE = loadSite();
 const ROOT = path.resolve(__dirname, '../..');
 const CONTENT = contentPaths(SITE);
-const APP_ID = Number(process.env.APP_ID || 1);
+const APP_ID = t.db.appId.normalizeAppId(process.env.APP_ID);
 
 function usage() {
   console.log(`

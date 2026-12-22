@@ -51,14 +51,31 @@ const PUBLISH_LOG_PLATFORMS = ['juejin', 'csdn', 'aliyun', 'tencent', 'devto'];
 // zh-hk / zh-tw, any casing) would be written to the DB **as-is** and silently
 // re-pollute plan/articles rows. Every tool whose input carries a language code
 // and writes rows must reject legacy codes at its entry.
-const { LANG_OK, LANG_LEGACY } = require('./languages');/** @returns {string|null} rejection message, or null when the code is valid. */
-function langReject(lang) {
+const { LANG_OK, LANG_LEGACY } = require('./languages');/** Resolve a site key from tool args without throwing when the workspace is unbound. */
+function siteKeyFromArgs(args) {
+  try { return resolveSiteKey(args); } catch (_) { return undefined; }
+}
+/** @returns {string|null} rejection message, or null when the code is valid. */
+function langReject(lang, siteKeyOrArgs) {
   const v = String(lang == null ? '' : lang).trim().toLowerCase();
   if (v === '') return null;
   if (LANG_LEGACY.has(v)) {
     return `language code "${lang}" is a legacy region code — use zh-hans | en | zh-hant (unified 2026-10-07); rejected`;
   }
-  if (!LANG_OK.has(v)) return `language code "${lang}" is not supported (zh-hans | en | zh-hant)`;
+  // Second arg may be a site key (string) or the tool args object. Per-site
+  // whitelist: a tenant accepts the codes its own languages.available lists;
+  // without a resolvable site the legacy tengence trio is the fallback.
+  let siteKey;
+  if (typeof siteKeyOrArgs === 'string') siteKey = siteKeyOrArgs;
+  else if (siteKeyOrArgs && typeof siteKeyOrArgs === 'object') siteKey = siteKeyFromArgs(siteKeyOrArgs);
+  let allowed = LANG_OK;
+  let allowedLabel = 'zh-hans | en | zh-hant';
+  if (siteKey) {
+    const ctx = t.site.getSiteContext(siteKey);
+    allowed = new Set(ctx.langs);
+    allowedLabel = ctx.langs.join(' | ');
+  }
+  if (!allowed.has(v)) return `language code "${lang}" is not supported for this site (${allowedLabel})`;
   return null;
 }
 /** Normalize a validated language code to lowercase. */
@@ -407,7 +424,7 @@ const tools = [
           return {
             key,
             domain: (s.site && s.site.site && s.site.site.domain) || '',
-            app_id: parseInt(process.env.APP_ID || s.env.APP_ID || '1', 10),
+            app_id: t.db.appId.normalizeAppId(process.env.APP_ID || s.env.APP_ID || 'tengence'),
             driver: t.db.driver(),
           };
         } catch (e) {
@@ -438,7 +455,7 @@ const tools = [
           ...(S._bootstrap ? { _bootstrap: S._bootstrap } : {}),
           driver,
           db: dbInfo,
-          app_id: parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10),
+          app_id: t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence'),
           env: Object.fromEntries(envKeys.map((k) => [k, !!S.env[k]])),
         });
       } catch (e) {
@@ -467,7 +484,7 @@ const tools = [
     async run(args) {
       try {
         const S = withSite(args);
-        const appId = parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10);
+        const appId = t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence');
         const rows = await t.db.withConn((conn) =>
           t.db.articles.list(conn, appId, {
             status: args.status || undefined,
@@ -592,7 +609,7 @@ const tools = [
         return fail(new Error('article_ingest requires md_path or body'));
       }
       if (args.lang) {
-        const e = langReject(args.lang);
+        const e = langReject(args.lang, args);
         if (e) return fail(new Error(e));
         args.lang = langNorm(args.lang);
       }
@@ -659,13 +676,13 @@ const tools = [
     async run(args) {
       if (!args.slug) return fail(new Error('check_article requires slug'));
       if (args.lang) {
-        const e = langReject(args.lang);
+        const e = langReject(args.lang, args);
         if (e) return fail(new Error(e));
         args.lang = langNorm(args.lang);
       }
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
         const result = await t.check.checkArticle({
           slug: args.slug,
           type: args.type || null,
@@ -715,11 +732,11 @@ const tools = [
     async run(args) {
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
-        const appId = parseInt(process.env.APP_ID || '1', 10);
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
+        const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
         if (args.langs && args.langs.length) {
           for (const l of args.langs) {
-            const e = langReject(l);
+            const e = langReject(l, args);
             if (e) return fail(new Error(e));
           }
         }
@@ -772,11 +789,11 @@ const tools = [
     async run(args) {
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
-        const appId = parseInt(process.env.APP_ID || '1', 10);
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
+        const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
         if (args.slugs && args.slugs.length) {
           for (const w of args.slugs) {
-            if (w.lang) { const e = langReject(w.lang); if (e) return fail(new Error(e)); }
+            if (w.lang) { const e = langReject(w.lang, args); if (e) return fail(new Error(e)); }
           }
         }
         const dryRun = args.apply !== true;
@@ -829,12 +846,12 @@ const tools = [
     async run(args) {
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
-        const appId = parseInt(process.env.APP_ID || '1', 10);
-        if (args.lang) { const e = langReject(args.lang); if (e) return fail(new Error(e)); }
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
+        const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
+        if (args.lang) { const e = langReject(args.lang, args); if (e) return fail(new Error(e)); }
         if (args.slugs && args.slugs.length) {
           for (const w of args.slugs) {
-            if (w.lang) { const e = langReject(w.lang); if (e) return fail(new Error(e)); }
+            if (w.lang) { const e = langReject(w.lang, args); if (e) return fail(new Error(e)); }
           }
         }
         const dryRun = args.apply !== true;
@@ -890,19 +907,19 @@ const tools = [
     }),
     async run(args) {
       if (!args.slug || !args.target_lang) return fail(new Error('check_translation requires slug and target_lang'));
+      const S = withSite(args);
       if (args.source_lang) {
-        const es = langReject(args.source_lang);
+        const es = langReject(args.source_lang, S.siteKey);
         if (es) return fail(new Error(es));
         args.source_lang = langNorm(args.source_lang);
       }
       {
-        const et = langReject(args.target_lang);
+        const et = langReject(args.target_lang, S.siteKey);
         if (et) return fail(new Error(et));
         args.target_lang = langNorm(args.target_lang);
       }
       try {
-        const S = withSite(args);
-        const appId = parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10);
+        const appId = t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence');
         const sourceLang = args.source_lang || 'zh-hans';
         const targetLang = args.target_lang;
         let sourceMd = null;
@@ -1035,7 +1052,7 @@ const tools = [
     async run(args) {
       const { site, workspace, post_type, language, translation_group, menu_order, meta, ...rest } = args;
       if (language) {
-        const e = langReject(language);
+        const e = langReject(language, args);
         if (e) return fail(new Error(e));
       }
       const S = withSite(args);
@@ -1193,7 +1210,7 @@ const tools = [
     }).passthrough(),
     async run(args) {
       if (args.lang) {
-        const e = langReject(args.lang);
+        const e = langReject(args.lang, args);
         if (e) return fail(new Error(e));
         args.lang = langNorm(args.lang);
       }
@@ -1204,7 +1221,7 @@ const tools = [
 
       if (args.article_id) {
         const S = withSite(args);
-        const appId = parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10);
+        const appId = t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence');
         const rows = await t.db.withConn((conn) =>
           conn.query(
             'SELECT slug, lang, wp_post_id FROM tengence_geo_articles WHERE id = ? AND app_id = ? LIMIT 1',
@@ -1356,12 +1373,12 @@ const tools = [
     }).passthrough(), // keep unknown keys so a typo'd field is reported by name, not silently dropped
     async run(args) {
       if (args.lang) {
-        const e = langReject(args.lang);
+        const e = langReject(args.lang, args);
         if (e) return fail(new Error(e));
         args.lang = langNorm(args.lang);
       }
       if (args.language) {
-        const e = langReject(args.language);
+        const e = langReject(args.language, args);
         if (e) return fail(new Error(e));
         args.language = langNorm(args.language);
       }
@@ -1372,7 +1389,7 @@ const tools = [
         }
         const S = withSite(args);
         const siteKey = S.siteKey;
-        const appId = parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10);
+        const appId = t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence');
 
         // ---- 1a. cover pre-flight (G20 at the write boundary, 2026-11-13) ----
         // Writing a cover is the one moment where "the field has a value but the URL is
@@ -1704,10 +1721,10 @@ const tools = [
     async run(args) {
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
-        const e = langReject(args.lang);
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
+        const e = langReject(args.lang, args);
         if (e) return fail(new Error(`plan_list: ${e}`));
-        const appId = parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10);
+        const appId = t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence');
         // One pass over article-state gives the derived state for every row; filtering
         // on the plan_status mirror is what made callers see `published` for drafts.
         const states = await t.articleState.list({ appId, limit: 5000 });
@@ -1784,13 +1801,13 @@ const tools = [
     async run(args) {
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
         if (args.rows) {
           const created = [];
           const updated = [];
           for (const r of args.rows) {
             if (!r.slug) return fail(new Error('plan_import: every row requires a slug'));
-            const e = langReject(r.lang);
+            const e = langReject(r.lang, args);
             if (e) return fail(new Error(`plan_import row "${r.slug}": ${e}`));
             const { lang = 'zh-hans', ...record } = r;
             const res = await t.plan.upsert(record, { lang: langNorm(lang) });
@@ -1834,10 +1851,10 @@ const tools = [
       }
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
         const lang = langNorm(args.lang || 'zh-hans');
         const res = await t.articleState.setState({
-          appId: parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10),
+          appId: t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence'),
           slug: args.slug,
           lang,
           to: args.status,
@@ -1866,12 +1883,12 @@ const tools = [
     async run(args) {
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
-        const e = langReject(args.lang);
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
+        const e = langReject(args.lang, args);
         if (e) return fail(new Error(`article_state_read: ${e}`));
         if (!args.slug) return fail(new Error('article_state_read requires slug'));
         const state = await t.articleState.read({
-          appId: parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10),
+          appId: t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence'),
           slug: args.slug,
           lang: langNorm(args.lang),
         });
@@ -1897,10 +1914,10 @@ const tools = [
     async run(args) {
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
         const repair = args.repair === true || args.dryRun === false;
         const report = await t.articleState.audit({
-          appId: parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10),
+          appId: t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence'),
           fix: repair,
           dryRun: !repair,
         });
@@ -1941,7 +1958,7 @@ const tools = [
     async run(args) {
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
         const siteKey = S.siteKey || S.key;
         const posts = [];
         for (const status of ['publish', 'future', 'draft', 'pending', 'private']) {
@@ -1952,7 +1969,7 @@ const tools = [
           return fail(new Error('state_reconcile_wp: WordPress returned 0 posts — refusing to reconcile on empty platform data'));
         }
         const report = await t.articleState.reconcileWithWp({
-          appId: parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10),
+          appId: t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence'),
           wpPosts: posts,
           dryRun: args.dry_run !== false,
           allowDowngrade: args.allow_downgrade === true,
@@ -2831,10 +2848,10 @@ const tools = [
     async run(args) {
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
         const fix = args.fix === true || args.dryRun === false;
         const report = await t.channelState.audit({
-          appId: parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10),
+          appId: t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence'),
           platform: args.platform || null,
           fix,
           dryRun: !fix,
@@ -2856,8 +2873,8 @@ const tools = [
     async run(args) {
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
-        const appId = parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10);
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
+        const appId = t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence');
         const report = await t.db.withConn((conn) => t.plan.order.audit({ appId, conn }));
         return ok({ ok: true, report });
       } catch (e) {
@@ -2879,8 +2896,8 @@ const tools = [
     async run(args) {
       try {
         const S = withSite(args);
-        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || '1';
-        const appId = parseInt(process.env.APP_ID || S.env.APP_ID || '1', 10);
+        process.env.APP_ID = process.env.APP_ID || S.env.APP_ID || 'tengence';
+        const appId = t.db.appId.normalizeAppId(process.env.APP_ID || S.env.APP_ID || 'tengence');
         const report = await t.db.withConn((conn) =>
           t.plan.order.repair({ appId, apply: args.apply === true, conn })
         );
@@ -3030,7 +3047,7 @@ const tools = [
     }),
     async run(args) {
       try {
-        const appId = Number(process.env.APP_ID || 1);
+        const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
         // slug is filtered in SQL (db/channel-plan.js list) so LIMIT cannot truncate
         // the result set before the slug match.
         const rows = await t.db.withConn(async (conn) =>
@@ -3337,7 +3354,7 @@ const tools = [
     async run(args) {
       try {
         withSite(args);
-        const appId = Number(process.env.APP_ID || 1);
+        const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
         const platform = args.platform || 'juejin';
         const repo = t.db.channelTaxonomy;
         let rows;
@@ -3447,7 +3464,7 @@ const tools = [
     }),
     async run(args) {
       if (args.lang) {
-        const e = langReject(args.lang);
+        const e = langReject(args.lang, args);
         if (e) return fail(new Error(e));
         args.lang = langNorm(args.lang);
       }
@@ -3637,7 +3654,7 @@ const tools = [
     }),
     async run(args) {
       if (args.lang) {
-        const e = langReject(args.lang);
+        const e = langReject(args.lang, args);
         if (e) return fail(new Error(e));
         args.lang = langNorm(args.lang);
       }
@@ -3769,7 +3786,7 @@ const tools = [
     }),
     async run(args) {
       if (args.lang) {
-        const e = langReject(args.lang);
+        const e = langReject(args.lang, args);
         if (e) return fail(new Error(e));
         args.lang = langNorm(args.lang);
       }
@@ -4137,7 +4154,7 @@ const tools = [
               // 的稿子会一路过门、到建稿下载封面才炸（本期 ai-marketing 就是这么卡的）。
               let cover = '';
               await t.db.withConn(async (conn) => {
-                const d = await t.db.articles.getDetail(conn, process.env.APP_ID || '1', slug, 'zh-hans');
+                const d = await t.db.articles.getDetail(conn, process.env.APP_ID || 'tengence', slug, 'zh-hans');
                 cover = (d && d.featured_image) || '';
               });
               const probe = await t.syndicate.wechat.probeCoverUrl(cover);
@@ -4169,7 +4186,7 @@ const tools = [
         const lang = args.lang || 'zh-hans';
         let detail = null;
         await t.db.withConn(async (conn) => {
-          detail = await t.db.articles.getDetail(conn, process.env.APP_ID || '1', args.slug, lang);
+          detail = await t.db.articles.getDetail(conn, process.env.APP_ID || 'tengence', args.slug, lang);
         });
         if (!detail) return fail(new Error(`Article not found: ${args.slug} (${lang})`));
         const report = await t.check.checkArticle({ slug: args.slug, lang, site: site.siteKey });

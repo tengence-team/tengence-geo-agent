@@ -35,6 +35,7 @@ before(() => {
   site.setSitesRoot(TMP);
   process.env.DB_DRIVER = 'sqlite';
   process.env.DB_PATH = DB;
+  process.env.APP_ID = 'tengence';
   site.initSite({ key: 'tengence_test', domain: 'www.tengence.com' });
 });
 
@@ -56,7 +57,7 @@ async function seedArticle(slug, order = 1) {
   await withConn(async (conn) => {
     await conn.query(
       `INSERT INTO tengence_geo_articles (app_id, slug, title, lang, content_longtext, target_keywords, status, wp_post_id)
-       VALUES (1, ?, ?, 'zh-hans', ?, 'geo,seo', 'publish', ?)`,
+       VALUES ('tengence', ?, ?, 'zh-hans', ?, 'geo,seo', 'publish', ?)`,
       [slug, slug, `# ${slug}\nbody`, wpPostId]
     );
   });

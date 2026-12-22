@@ -34,6 +34,7 @@ before(() => {
   site.setSitesRoot(TMP);
   process.env.DB_DRIVER = 'sqlite';
   process.env.DB_PATH = DB;
+  process.env.APP_ID = 'tengence';
   site.initSite({ key: 'tengence_test', domain: 'www.tengence.com' });
   sqlite.getDb();
 });
@@ -50,7 +51,7 @@ async function insertPlanRow({ platform, status, slugs, lang = 'zh-hans' }) {
       const [r] = await conn.query(
         `INSERT INTO tengence_geo_channel_plan
            (app_id, platform, slug, lang, period, topic, weekday, status, draft_ids)
-         VALUES (1, ?, ?, ?, '测试期', '测试主题', '周二', ?, ?)`,
+         VALUES ('tengence', ?, ?, ?, '测试期', '测试主题', '周二', ?, ?)`,
         [platform, slug, lang, status, JSON.stringify([])]
       );
       ids.push(r.insertId);

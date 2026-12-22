@@ -39,6 +39,7 @@ const {
   // 2026-10-06: internal-link prefix + CTA layout rules (same predicates as the
   // translation gate T10/T11 — SSOT lives in content/md.js)
   internalLinkLanguageIssues,
+  extractArticleSlugs,
   malformedLinkSyntax,
   malformedHtmlLinks,
   bodyLanguageIssue,
@@ -47,6 +48,13 @@ const {
 const { checkTagSemantics } = require('./tag-semantics');
 // meta_description band fitting (same function the WP publish exit uses)
 const { fitMetaDescription } = require('../content/meta');
+
+// Latin-script languages measured in whitespace-separated words. zh-hans/zh-hant and
+// Japanese (CJK) stay on character counts — Japanese is not whitespace-separated, so a
+// whitespace word count would under-count it the same way it under-counts Chinese.
+const WORD_LANGS = new Set(['en', 'de']);
+const isWordLang = (lang) => WORD_LANGS.has(lang);
+const wordCount = (s) => (s ? s.trim().split(/\s+/).filter(Boolean).length : 0);
 
 // ===== substantive-content metrics (G17-4/5/6, 2026-11-04) =====
 // Pure functions (no DB, no site) so the gate rules are unit-testable and the
@@ -81,7 +89,7 @@ function isNonSpecificPage(u) {
 // Fixed blocks excluded from "content sections": they are skeleton scaffolding
 // (Key Takeaways / FAQ / About / Related Reading / Data Sources / Get Started /
 // References / 总结 / 摘要 / 目录 …), not developed content.
-const BLOCK_HEAD = /^(?:Key Takeaways|FAQ|About|Related Reading|Data Sources|Get Started|References|關鍵要點|常見問題|关于|關於|相關閱讀|資料來源|立即行动|立即行動|参考文献|关键要点|常见问题|相关阅读|数据来源|资料来源|摘要|总结|结语|结论|Conclusion|Summary|Table of Contents|目录|快速开始|Quick Start|Related Resources)/;
+const BLOCK_HEAD = /^(?:Key Takeaways|Kernaussagen|重要なポイント|FAQ|Häufig gestellte Fragen|よくある質問|About|Related Reading|Data Sources|Get Started|References|關鍵要點|常見問題|关于|關於|相關閱讀|資料來源|立即行动|立即行動|参考文献|关键要点|常见问题|相关阅读|数据来源|资料来源|摘要|总结|结语|结论|Conclusion|Summary|Table of Contents|目录|快速开始|Quick Start|Related Resources)/;
 // G17-6 (2026-11-04): "generic-platform padding" — an item that is a Wikipedia
 // article (any depth) or a non-specific page (homepage / level-1/2 landing) on a
 // generic platform domain (openai.com, perplexity.ai, docs.anthropic.com,
@@ -128,9 +136,9 @@ function computeSubstance(md, lang) {
     for (const s of secs) {
       if (BLOCK_HEAD.test(s.t)) continue;
       contentTotal++;
-      const body = s.body.join('\n').replace(/^[-*>#\d.\s]+/gm, '').replace(/\s+/g, lang === 'en' ? ' ' : '');
-      const n = lang === 'en' ? (body.trim() ? body.trim().split(/\s+/).length : 0) : body.length;
-      if ((lang === 'en' && n >= 80) || (lang !== 'en' && n >= 150)) contentOk++;
+      const body = s.body.join('\n').replace(/^[-*>#\d.\s]+/gm, '').replace(/\s+/g, isWordLang(lang) ? ' ' : '');
+      const n = isWordLang(lang) ? wordCount(body) : body.length;
+      if ((isWordLang(lang) && n >= 80) || (!isWordLang(lang) && n >= 150)) contentOk++;
     }
   }
   const srcIdx = md.search(/\*\*(数据来源|資料來源|资料来源|Data Sources)\*\*|\*\*(引用来源|引用來源|References)\*\*|^##\s*(数据来源|資料來源|资料来源|Data Sources|引用来源|引用來源|References)/m);
@@ -138,6 +146,7 @@ function computeSubstance(md, lang) {
   let itemsNoLink = 0;
   let nonSpecItems = 0;
   let genericItems = 0;
+  const nonSpecUrls = [];
   if (srcIdx >= 0) {
     const tail = md.slice(srcIdx);
     const end = tail.search(/\n## |\n---+|\n\*\*(相关阅读|Related Reading)\*\*/);
@@ -158,13 +167,13 @@ function computeSubstance(md, lang) {
         const u = linkUrl(ln);
         if (!u) itemsNoLink++;
         else {
-          if (isNonSpecificPage(u)) nonSpecItems++;
+          if (isNonSpecificPage(u)) { nonSpecItems++; nonSpecUrls.push(u); }
           if (isGenericPadding(u)) genericItems++;
         }
       }
     }
   }
-  return { contentTotal, contentOk, itemTotal, itemsNoLink, nonSpecItems, genericItems };
+  return { contentTotal, contentOk, itemTotal, itemsNoLink, nonSpecItems, genericItems, nonSpecUrls };
 }
 
 /**
@@ -188,7 +197,7 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
   // resolved by the MCP `withSite` helper) wins; when omitted, fall back to the
   // default key so the CLI's single-site convention still works.
   const S = t.site.loadSite(site || undefined);
-  const APP_ID = parseInt(process.env.APP_ID || '1', 10);
+  const APP_ID = require('../db/app-id').normalizeAppId(process.env.APP_ID);
   const LANG = lang || ((S.site && S.site.languages && S.site.languages.default) || 'zh-hans');
 
   if (!slug) {
@@ -298,6 +307,24 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
     taxonomyResolved: taxonomyResolved && hasPlanRow,
   });
 
+  // ===== Brand-cluster source exemption (2026-12-22, greatemat) =====
+  // Vendor company-overview pages derive their facts from the vendor's own official
+  // channels rather than third-party deep articles. For this cluster only, the own-site
+  // About / Contact / Inquiry official pages are an allowed source; how-to / industry /
+  // comparison articles keep the original deep-page rule. Isolation is by plan category
+  // slug, so other tenants that do not use this category are unaffected.
+  const planCategory = (taxCur && taxCur.plan_category) || (taxSrc && taxSrc.plan_category) || '';
+  const BRAND_CATEGORIES = new Set(['brand-manufacturer']);
+  const isBrandCluster = BRAND_CATEGORIES.has(String(planCategory));
+  const ownCtx = t.site.getSiteContext(S.siteKey);
+  const ownHost = String(ownCtx.domain || '').toLowerCase().replace(/^www\./, '');
+  const isOwnOfficialPage = (u) => {
+    try {
+      const h = new URL(String(u).trim()).hostname.toLowerCase().replace(/^www\./, '');
+      return Boolean(ownHost) && h === ownHost;
+    } catch { return false; }
+  };
+
   // effective GEO: body reverse-parse is authoritative; articles.geo is the fallback
   // (for legacy bodies that don't write the three blocks)
   const geo = dbArticle ? parseJson(dbArticle.geo, {}) : (meta.geo || {});
@@ -400,7 +427,8 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
     }
   }
 
-  const cn = (md.match(/[一-龥]/g) || []).length;
+  const cn = (md.match(/[一-龥぀-ヿ]/g) || []).length;
+  const wc = wordCount(md);
   const BAD = ['我国', '国内', '海外', '本土', '国外'];
   const hits = BAD.filter((w) => md.includes(w));
   // product-line red line (precise, 2026-09-16): only blocks copy that misdescribes
@@ -454,7 +482,7 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
   // Simplified-only pattern reported `take = 0` for a zh-hant body whose heading is
   // 關鍵要點, i.e. the gate itself would have flagged correct Traditional pages
   // (same defect family as the duplicate-block incident, 2026-10-06).
-  const html = buildPostHtml(md, geo, LANG);
+  const html = buildPostHtml(md, geo, LANG, S.siteKey);
   const htmlHeadings = h2List(html);
   const take = htmlHeadings.filter((h) => isTakeawaysHeading(h.text)).length;
   const faq = htmlHeadings.filter((h) => isFaqHeading(h.text)).length;
@@ -473,7 +501,7 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
   const legacyCites = (meta.geo && meta.geo.citations) || [];
   const cites = bodyCitations.length ? bodyCitations : legacyCites;
   const missCit = cites.filter((c) => !c || !String(c.url || '').trim()); // hard: missing url
-  const nonSpecCit = cites.filter((c) => { const u = String(c.url || '').trim(); return u && isNonSpecificPage(u); }); // hard: homepage/channel-level
+  const nonSpecCit = cites.filter((c) => { const u = String(c.url || '').trim(); return u && !(isBrandCluster && isOwnOfficialPage(u)) && isNonSpecificPage(u); }); // hard: homepage/channel-level
 
   // Channel 2: the body "数据来源 / 資料來源 / Data Sources" block (compatible with both
   // the bold legacy notation and the new ## heading)
@@ -486,7 +514,10 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
   const sub = computeSubstance(md, LANG);
   const srcItemTotal = sub.itemTotal;
   const srcItemsNoLink = sub.itemsNoLink;   // hard: list item without any link
-  const srcNonSpecItems = sub.nonSpecItems; // hard: list item pointing to a homepage/level-1 channel
+  // Brand cluster: own-site official pages are excluded from the non-specific count.
+  const srcNonSpecItems = isBrandCluster
+    ? sub.nonSpecUrls.filter((u) => !isOwnOfficialPage(u)).length
+    : sub.nonSpecItems; // hard: list item pointing to a homepage/level-1 channel
   const srcGenericItems = sub.genericItems; // G17-6: generic-platform padding item
   const contentTotal = sub.contentTotal;
   const contentOk = sub.contentOk;
@@ -516,8 +547,8 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
   const typeInfo = typeExplicit
     ? { label: typeArg, range: TYPE_RANGES[typeArg] }
     : (DIR_TYPE[dir] || { label: 'generic', range: [2200, 4500] });
-  const wcOk = cn >= typeInfo.range[0] && cn <= typeInfo.range[1];
-  const wcLabel = 'Chinese char count (' + typeInfo.label + ' ' + typeInfo.range[0] + '–' + typeInfo.range[1] + ')';
+  const wcOk = (isWordLang(LANG) ? wc : cn) >= typeInfo.range[0] && (isWordLang(LANG) ? wc : cn) <= typeInfo.range[1];
+  const wcLabel = (isWordLang(LANG) ? 'Word count (' : 'Chinese char count (') + typeInfo.label + ' ' + typeInfo.range[0] + '–' + typeInfo.range[1] + ')';
 
   // ===== internal-link language prefix + CTA layout (2026-10-06, hardened 2026-11-14) =====
   // SSOT rule (content/md.js internalLinkLanguageIssues): every on-site link must carry
@@ -529,7 +560,7 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
   //   · other on-site pages without any language prefix → advisory (may be language-agnostic).
   // The same function drives the translation gate (T10) and the historical repair CLI,
   // so the writing gate and the publish gate can never drift apart.
-  const linkLang = internalLinkLanguageIssues(md, LANG);
+  const linkLang = internalLinkLanguageIssues(md, LANG, S.siteKey);
   const linkIssues = linkLang.hard;
   const badLinks = malformedLinkSyntax(md).concat(malformedHtmlLinks(md));
   const bodyLang = bodyLanguageIssue(md, LANG);
@@ -539,10 +570,7 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
   // count as existing (draft-time 404 is accepted); phantom slugs fail.
   let missingTargets = [];
   try {
-    const ownSlugs = [];
-    const LINK_TARGET_RE = /(?:https?:)?\/\/(?:www\.)?tengence\.com\/(?:zh-hans|zh-hant|en)\/blog\/article\/([a-z0-9][a-z0-9-]*)\/?/gi;
-    let mm;
-    while ((mm = LINK_TARGET_RE.exec(md)) !== null) ownSlugs.push(mm[1]);
+    const ownSlugs = extractArticleSlugs(md, S.siteKey);
     if (ownSlugs.length) {
       const uniq = [...new Set(ownSlugs)];
       missingTargets = await t.db.withConn(async (conn) => {
@@ -664,7 +692,7 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
   const rows = [
     // 4th element soft=true means the row is informational only and doesn't affect
     // the exit code (word count inferred from dir when --type is not explicit)
-    [wcLabel, cn, wcOk, !typeExplicit],
+    [wcLabel, isWordLang(LANG) ? wc : cn, wcOk, !typeExplicit],
     // 2026-11-22 (thin-content incident): the LOWER bound is content completeness, not a
     // legacy formatting convention — a live article below its type minimum is thin
     // content no matter when it was written, so it is always hard, even for a published
@@ -672,7 +700,7 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
     // over the ceiling but still substantive, so it must not block a re-publish.
     // en is measured in words (the zh T1–T7 ranges are Chinese char counts, so they
     // cannot apply): 1200 words is the "判废" floor of the writing standard.
-    ['body length lower bound (hard)', (LANG === 'en' ? md.split(/\s+/).filter(Boolean).length : cn) + ' >= ' + (LANG === 'en' ? 1200 : typeInfo.range[0]), (LANG === 'en' ? md.split(/\s+/).filter(Boolean).length : cn) >= (LANG === 'en' ? 1200 : typeInfo.range[0]), false, true],
+    ['body length lower bound (hard)', (isWordLang(LANG) ? wc : cn) + ' >= ' + (isWordLang(LANG) ? 1200 : typeInfo.range[0]), (isWordLang(LANG) ? wc : cn) >= (isWordLang(LANG) ? 1200 : typeInfo.range[0]), false, true],
     ['Banned words hit', hits.length ? hits.join('/') : '0', hits.length === 0],
     ['Tengence misdescribed as "search engine"', prodAsEngine, prodAsEngine === 0],
     ['FAQ answers with A: prefix', badA, badA === 0],
@@ -721,11 +749,11 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
     // source material at all; composite with a length floor and (for comparison types)
     // a mandatory table.
     ['substantive content (G17): citations or data-source block present', cites.length + '/' + srcItemTotal, cites.length > 0 || srcItemTotal > 0, false, true],
-    ['substantive content (G17): body length floor', (LANG === 'en' ? (md.split(/\s+/).filter(Boolean).length + ' words') : (cn + ' cn chars')), (LANG === 'en' ? md.split(/\s+/).filter(Boolean).length >= 600 : cn >= 800), false, true],
+    ['substantive content (G17): body length floor', (isWordLang(LANG) ? (wc + ' words') : (cn + ' cn chars')), (isWordLang(LANG) ? wc >= 600 : cn >= 800), false, true],
     ['substantive content (G17): comparison type contains a table', hasTable ? 'table' : 'missing', !isComparison || hasTable, false, true],
     // ===== G17-4/5/6 semantic substance (2026-11-04): always hard, no manual exemption =====
     ['substantive content (G17-4): content sections >= 2 (structural floor)', contentTotal + ' content H2', contentTotal >= 2, false, true],
-    ['substantive content (G17-5): ' + (LANG === 'en' ? '≥80 words' : '≥150 chars') + ' per content section, ≥50% expanded', contentTotal >= 3 ? (contentOk + '/' + contentTotal + ' = ' + Math.round((100 * contentOk) / contentTotal) + '%') : 'n/a (<3 content sections)', contentTotal < 3 || contentOk / contentTotal >= 0.5, false, true],
+    ['substantive content (G17-5): ' + (isWordLang(LANG) ? '≥80 words' : '≥150 chars') + ' per content section, ≥50% expanded', contentTotal >= 3 ? (contentOk + '/' + contentTotal + ' = ' + Math.round((100 * contentOk) / contentTotal) + '%') : 'n/a (<3 content sections)', contentTotal < 3 || contentOk / contentTotal >= 0.5, false, true],
     ['substantive content (G17-6): data-source block topic-specific (generic platform sources < 70%)', srcItemTotal >= 3 ? (srcGenericItems + '/' + srcItemTotal + ' generic') : 'n/a (<3 items)', srcItemTotal < 3 || srcGenericItems / srcItemTotal < 0.7, false, true],
     // ===== G18 tag/category topic semantics (2026-11-05 incident) =====
     // Always hard (5th element true): a mismatched tag is a live taxonomy defect,
@@ -912,7 +940,7 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
     research: hasResearch,
     researchSource,
     isPublished,
-    counts: { cn },
+    counts: { cn, wc },
     // G18 machine-readable verdict (consumed by MCP check_article and by the
     // publish self-heal loop — it names the exact tag/category to fix)
     tagSemantics: {

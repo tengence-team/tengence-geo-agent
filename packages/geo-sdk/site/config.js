@@ -13,8 +13,8 @@
  *   - Site root       : <workspace>/<site>/
  *   - Sensitive config: <site>/.env               (gitignore; copy .env.example and fill in values)
  *   - Non-sensitive   : <site>/config/{site,wordpress}.yaml
- *   - Multi-tenant    : each site's .env can set APP_ID (default 1); the single SQLite
- *                       file isolates data per app_id
+ *   - Multi-tenant    : each site's .env sets APP_ID (string slug, e.g. tengence /
+ *                       greatemat); the single SQLite file isolates data per app_id
  *
  * Bootstrap (auto-init, since 2026-09-21):
  *   - loadSite(key, { autoInit: true, domain, lang }) creates a minimal site skeleton
@@ -163,7 +163,7 @@ function writeIfAbsent(file, content) {
 /**
  * Create a minimal site skeleton under SITES_ROOT (idempotent, never overwrites):
  *   <SITES_ROOT>/<key>/config/{site,wordpress,monitor}.yaml
- *   <SITES_ROOT>/<key>/.env  (APP_ID=1)
+ *   <SITES_ROOT>/<key>/.env  (APP_ID=<tenant slug>, defaults to the site key)
  *   <SITES_ROOT>/<key>/data/{inbox,reports}/
  * @param {object} opts { key (required), domain?, name?, lang? }
  * @returns {{ok:boolean, key:string, site_key:string, domain:string, site_dir:string,
@@ -197,7 +197,7 @@ function initSite({ key, domain, name, lang = 'zh-hans' } = {}) {
 
   writeIfAbsent(
     path.join(siteDir, '.env'),
-    `# Auto-initialized by geo-sdk (${stamp}); add credentials (WP_* / tokens) as needed\nAPP_ID=1\n`
+    `# Auto-initialized by geo-sdk (${stamp}); add credentials (WP_* / tokens) as needed\n# Multi-tenant slug; defaults to the site key. Override if app_id differs from the directory name.\nAPP_ID=${key}\n`
   );
   writeIfAbsent(
     path.join(configDir, 'site.yaml'),

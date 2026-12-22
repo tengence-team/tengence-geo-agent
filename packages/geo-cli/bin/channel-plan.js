@@ -133,7 +133,7 @@ async function main() {
     const sub = positionals[1] || 'list';
     const jt = t.syndicate.juejinTaxonomy;
     const repo = t.db.channelTaxonomy;
-    const appId = Number(process.env.APP_ID || 1);
+    const appId = t.db.appId.normalizeAppId(process.env.APP_ID);
     const plat = flags.platform || 'juejin';
 
     if (sub === 'sync') {

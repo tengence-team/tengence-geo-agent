@@ -41,25 +41,22 @@ function loadSiteGlossary(siteKey) {
 
 /**
  * Merge forbidden-term lists per target language (global base + site override).
+ * The language key set is the union of global + site forbidden blocks, so a
+ * site can introduce de/ja forbidden lists without touching the global YAML.
  * @param {string} [siteKey]
- * @returns {{'en':string[], 'zh-hant':string[]}}
+ * @returns {Object<string,string[]>}
  */
 function loadForbidden(siteKey) {
-  const out = { 'en': [], 'zh-hant': [] };
   const global = loadGlobal();
-  if (global && global.forbidden && typeof global.forbidden === 'object') {
-    for (const lang of Object.keys(out)) {
-      if (Array.isArray(global.forbidden[lang])) out[lang].push(...global.forbidden[lang]);
-    }
-  }
   const site = loadSiteGlossary(siteKey);
-  if (site && site.forbidden && typeof site.forbidden === 'object') {
-    for (const lang of Object.keys(out)) {
-      if (Array.isArray(site.forbidden[lang])) out[lang].push(...site.forbidden[lang]);
-    }
-  }
-  for (const lang of Object.keys(out)) {
-    out[lang] = [...new Set(out[lang].map((w) => String(w).trim()).filter(Boolean))];
+  const gForbidden = (global && global.forbidden) || {};
+  const sForbidden = (site && site.forbidden) || {};
+  const keys = new Set([...Object.keys(gForbidden), ...Object.keys(sForbidden)]);
+  const out = {};
+  for (const lang of keys) {
+    const merged = [...(Array.isArray(gForbidden[lang]) ? gForbidden[lang] : []),
+      ...(Array.isArray(sForbidden[lang]) ? sForbidden[lang] : [])];
+    out[lang] = [...new Set(merged.map((w) => String(w).trim()).filter(Boolean))];
   }
   return out;
 }

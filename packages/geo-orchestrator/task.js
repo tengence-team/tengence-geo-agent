@@ -26,10 +26,10 @@ function resolveCurrentAppId() {
     const keys = t.site.listSites();
     if (keys.length) {
       const s = t.site.loadSite(keys[0]);
-      return parseInt(process.env.APP_ID || (s && s.env && s.env.APP_ID) || '1', 10);
+      return t.db.appId.normalizeAppId(process.env.APP_ID || (s && s.env && s.env.APP_ID) || 'tengence');
     }
   } catch (_) { /* fall through */ }
-  return parseInt(process.env.APP_ID || '1', 10);
+  return t.db.appId.normalizeAppId(process.env.APP_ID);
 }
 
 function safeJson(s) {
@@ -68,7 +68,7 @@ function taskFromRow(row) {
  *   createdAt:string,lastUpdatedAt:string}>}
  */
 async function createTask(opts) {
-  const appId = opts.appId === undefined ? resolveCurrentAppId() : Number(opts.appId);
+  const appId = opts.appId === undefined ? resolveCurrentAppId() : t.db.appId.normalizeAppId(opts.appId);
   const taskId = crypto.randomUUID();
   const ttlMs = opts.ttlMs === undefined ? DEFAULT_TTL_MS : Number(opts.ttlMs);
   const pollIntervalMs = opts.pollIntervalMs === undefined ? DEFAULT_POLL_MS : Number(opts.pollIntervalMs);
@@ -125,13 +125,13 @@ async function createTask(opts) {
 
 /** Read current task state. */
 async function getTask(appId, taskId) {
-  const id = appId === undefined ? resolveCurrentAppId() : Number(appId);
+  const id = appId === undefined ? resolveCurrentAppId() : t.db.appId.normalizeAppId(appId);
   return t.db.withConn((conn) => t.db.geoTasks.getByTaskId(conn, id, String(taskId)));
 }
 
 /** Cooperative cancel; terminal states are sticky in the repo. */
 async function cancelTask(appId, taskId) {
-  const id = appId === undefined ? resolveCurrentAppId() : Number(appId);
+  const id = appId === undefined ? resolveCurrentAppId() : t.db.appId.normalizeAppId(appId);
   const row = await t.db.withConn((conn) => t.db.geoTasks.getByTaskId(conn, id, String(taskId)));
   if (!row) return null;
   await t.db.withConn((conn) => t.db.geoTasks.update(conn, id, String(taskId), { status: 'cancelled' }));

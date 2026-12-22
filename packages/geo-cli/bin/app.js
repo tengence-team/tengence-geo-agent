@@ -10,7 +10,7 @@
  *       [--default-provider=deepseek] [--monitor-config='{...}'] [--settings='{...}'] [--status=active]
  *   tengence-geo app.js remove <app_id>
  *
- * app_id is a string slug (multi-tenant key); the legacy default tenant is '1'.
+ * app_id is a string slug (multi-tenant key, e.g. tengence / greatemat).
  * ============================================================================
  */
 
@@ -45,7 +45,7 @@ async function main() {
   t.site.loadSite();
 
   const cmd = positionals[0] || 'list';
-  const appId = t.db.appId.normalizeAppId(positionals[1] || process.env.APP_ID || '1');
+  const appId = t.db.appId.normalizeAppId(positionals[1] || process.env.APP_ID || 'tengence');
 
   await t.db.withConn(async (conn) => {
     if (cmd === 'list') {

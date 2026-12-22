@@ -90,7 +90,7 @@ async function verifyPublished(wp, postId, { siteKey } = {}) {
  */
 async function confirmPlanPublished(plan, { slug, lang, wpPostId, link, log = () => {}, appId = null } = {}) {
   try {
-    const tenant = Number(appId || process.env.APP_ID || 1);
+    const tenant = require('../db/app-id').normalizeAppId(appId || process.env.APP_ID);
     await plan.markPublished(slug, { wpPostId, publishedUrl: link }, { lang, appId: tenant });
     log(`    ✓ Plan updated: ${slug} (${lang}) → published`);
     return true;
@@ -124,7 +124,7 @@ async function promoteToPublish(deps, opts) {
   // Tenant id. article-state keys every row by (appId, slug, lang); omitting it made
   // repo.selectOne look for app_id=NULL, find nothing and reject the write with
   // E_INVALID_TRANSITION — the "harmless noise" that actually meant "never written".
-  const appId = Number(opts.appId || process.env.APP_ID || 1);
+  const appId = require('../db/app-id').normalizeAppId(opts.appId || process.env.APP_ID);
 
   // 1. clamp: explicit slot first; otherwise pre-read the post's own date —
   //    updating status only would leave a future date in place and WP would

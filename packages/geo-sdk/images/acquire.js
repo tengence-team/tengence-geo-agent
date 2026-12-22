@@ -47,7 +47,7 @@ const DEFAULT_TEMP_DIR = path.join('/tmp', 'wp-images');
  * Determine the search topic: explicit query > keywords > article title by slug
  * (falls back to slug word-splitting)
  */
-async function deriveQuery({ slug, query, keywords, appId = Number(process.env.APP_ID || 1) } = {}) {
+async function deriveQuery({ slug, query, keywords, appId = require('../db/app-id').normalizeAppId(process.env.APP_ID) } = {}) {
   if (query) return sanitizeQuery(query);
   if (keywords) return sanitizeQuery(String(keywords).split(',').map((s) => s.trim()).join(' '));
   if (slug) {
@@ -65,7 +65,7 @@ async function deriveQuery({ slug, query, keywords, appId = Number(process.env.A
 }
 
 /** Look up article_id by slug (null when no slug) */
-async function getArticleIdBySlug(slug, appId = Number(process.env.APP_ID || 1)) {
+async function getArticleIdBySlug(slug, appId = require('../db/app-id').normalizeAppId(process.env.APP_ID)) {
   if (!slug) return null;
   const t = require('../index');
   return t.db.withConn((connection) =>
@@ -95,7 +95,7 @@ async function acquire({
   query = null,
   keywords = null,
   dryRun = false,
-  appId = Number(process.env.APP_ID || 1),
+  appId = require('../db/app-id').normalizeAppId(process.env.APP_ID),
   log = console.error,
   tempDir = DEFAULT_TEMP_DIR,
   keys = {},

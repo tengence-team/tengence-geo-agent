@@ -81,7 +81,7 @@ const createTablesSQL = `
 -- 1. articles main table
 CREATE TABLE IF NOT EXISTS ${TABLES.articles} (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    app_id BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'application id (multi-tenant)',
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (multi-tenant; string slug)',
     slug VARCHAR(255) NOT NULL COMMENT 'article unique key (unique with lang: one slug x one language = one article)',
     title VARCHAR(500) NOT NULL COMMENT 'article title',
 
@@ -148,7 +148,7 @@ CREATE TABLE IF NOT EXISTS ${TABLES.articles} (
 -- 2. categories table
 CREATE TABLE IF NOT EXISTS ${TABLES.categories} (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    app_id BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'application id (multi-tenant)',
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (multi-tenant; string slug)',
     name VARCHAR(100) NOT NULL COMMENT 'category name',
     slug VARCHAR(100) NOT NULL COMMENT 'category key',
     parent_id INT UNSIGNED DEFAULT NULL COMMENT 'parent category id',
@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS ${TABLES.categories} (
 -- 3. tags table
 CREATE TABLE IF NOT EXISTS ${TABLES.tags} (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    app_id BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'application id (multi-tenant)',
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (multi-tenant; string slug)',
     name VARCHAR(100) NOT NULL COMMENT 'tag name',
     slug VARCHAR(100) NOT NULL COMMENT 'tag key',
     description TEXT COMMENT 'tag description',
@@ -178,7 +178,7 @@ CREATE TABLE IF NOT EXISTS ${TABLES.tags} (
 -- 13. image library (batch D completion: images domain uses it; no DDL existed before)
 CREATE TABLE IF NOT EXISTS ${TABLES.images} (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    app_id INT NOT NULL DEFAULT 1,
+    app_id VARCHAR(64) NOT NULL DEFAULT '1',
     original_url VARCHAR(512) NOT NULL COMMENT 'original image URL',
     source_platform ENUM('unsplash','pexels','pixabay','freepik','stockadobio','custom') NOT NULL DEFAULT 'unsplash' COMMENT 'image source platform',
     wp_media_id INT COMMENT 'WordPress media id (returned after upload)',
@@ -210,7 +210,7 @@ CREATE TABLE IF NOT EXISTS ${TABLES.images} (
 --    same-named functions/keywords.
 CREATE TABLE IF NOT EXISTS ${TABLES.articleImages} (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    app_id BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'application id',
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (multi-tenant; string slug)',
     article_id BIGINT UNSIGNED NOT NULL COMMENT 'article id',
     image_id BIGINT UNSIGNED,
     \`position\` ENUM('featured','content') DEFAULT 'content',
@@ -254,7 +254,7 @@ CREATE TABLE IF NOT EXISTS ${TABLES.articleImages} (
 -- 15. GEO monitor - raw answers (added P1 2026-09-16; full raw answer persisted = evidence chain)
 CREATE TABLE IF NOT EXISTS ${TABLES.geoMonitorAnswers} (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    app_id BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'application id (multi-tenant)',
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (multi-tenant; string slug)',
     run_id VARCHAR(20) NOT NULL COMMENT 'monitor round (YYYYMMDD, weekly)',
     model VARCHAR(100) NOT NULL COMMENT 'model key (deepseek/kimi/qwen/doubao)',
     model_version VARCHAR(200) DEFAULT NULL COMMENT 'model version from the API response, stored verbatim',
@@ -277,7 +277,7 @@ CREATE TABLE IF NOT EXISTS ${TABLES.geoMonitorAnswers} (
 --    Note: \`position\` is backquoted (same rationale as articleImages, avoiding function/keyword ambiguity).
 CREATE TABLE IF NOT EXISTS ${TABLES.geoMonitorResults} (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    app_id BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'application id (multi-tenant)',
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (multi-tenant; string slug)',
     run_id VARCHAR(20) NOT NULL COMMENT 'monitor round (YYYYMMDD)',
     model VARCHAR(100) NOT NULL COMMENT 'model key',
     prompt_id VARCHAR(20) NOT NULL COMMENT 'prompt id',
@@ -316,7 +316,7 @@ CREATE TABLE IF NOT EXISTS ${TABLES.geoMonitorResults} (
 --       - published_url / featured_image store the post-publish online paths (not local).
 CREATE TABLE IF NOT EXISTS ${TABLES.articlePlan} (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    app_id BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'application id (multi-tenant)',
+    app_id VARCHAR(64) NOT NULL DEFAULT '1' COMMENT 'application key (multi-tenant; string slug)',
     slug VARCHAR(255) NOT NULL COMMENT 'page key (hub pages and spoke articles share it; one page one slug)',
     node_type ENUM('hub','spoke') NOT NULL DEFAULT 'spoke' COMMENT 'page role: hub=cluster hub page / spoke=spoke article',
     hub_cluster VARCHAR(10) COMMENT 'hub cluster key (A-G; hub rows mark their own cluster, spoke rows mark their home cluster)',

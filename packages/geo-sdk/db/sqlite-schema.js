@@ -99,7 +99,11 @@ const MCP_TASKS = GEO_TASKS;
 // SQLite mirror tables; channel_plan / channel_taxonomy / channel_schedule carried into
 // the schema; mcp_tasks renamed geo_tasks. New tables are pure ADDITIVE (IF NOT EXISTS);
 // existing DBs keep their data.
-const SCHEMA_VERSION = 13;
+// v14 (2026-12-22): app_id becomes a TEXT string slug on every table. The legacy
+// INTEGER/BIGINT app_id columns are rebuilt to TEXT; existing tenant `1` is renamed
+// `tengence`. Data migration is done by the one-off script
+// scripts/migrate-appid-text-2026-12-22.js (NOT by ensureSchema).
+const SCHEMA_VERSION = 14;
 
 /**
  * publish_order is the history order every channel queue derives from, so the
@@ -219,7 +223,7 @@ const createSqliteTablesSQL = `
 -- ========== 1. articles main table ==========
 CREATE TABLE IF NOT EXISTS ${TABLES.articles} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id INTEGER NOT NULL DEFAULT 1,
+  app_id TEXT NOT NULL DEFAULT '1',
   slug TEXT NOT NULL,
   title TEXT NOT NULL,
   content_path TEXT,
@@ -268,7 +272,7 @@ CREATE INDEX IF NOT EXISTS idx_sqlite_articles_wp ON ${TABLES.articles} (wp_post
 -- ========== 2. categories table ==========
 CREATE TABLE IF NOT EXISTS ${TABLES.categories} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id INTEGER NOT NULL DEFAULT 1,
+  app_id TEXT NOT NULL DEFAULT '1',
   name TEXT NOT NULL,
   slug TEXT NOT NULL,
   parent_id INTEGER,
@@ -283,7 +287,7 @@ CREATE INDEX IF NOT EXISTS idx_sqlite_categories_parent ON ${TABLES.categories} 
 -- ========== 3. tags table ==========
 CREATE TABLE IF NOT EXISTS ${TABLES.tags} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id INTEGER NOT NULL DEFAULT 1,
+  app_id TEXT NOT NULL DEFAULT '1',
   name TEXT NOT NULL,
   slug TEXT NOT NULL,
   description TEXT,
@@ -296,7 +300,7 @@ CREATE INDEX IF NOT EXISTS idx_sqlite_tags_app ON ${TABLES.tags} (app_id);
 -- ========== 12. image library ==========
 CREATE TABLE IF NOT EXISTS ${TABLES.images} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id INTEGER NOT NULL DEFAULT 1,
+  app_id TEXT NOT NULL DEFAULT '1',
   original_url TEXT NOT NULL,
   source_platform TEXT NOT NULL DEFAULT 'unsplash',
   wp_media_id INTEGER,
@@ -325,7 +329,7 @@ CREATE INDEX IF NOT EXISTS idx_sqlite_images_qdrant ON ${TABLES.images} (app_id,
 -- ========== 13. article image table ==========
 CREATE TABLE IF NOT EXISTS ${TABLES.articleImages} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id INTEGER NOT NULL DEFAULT 1,
+  app_id TEXT NOT NULL DEFAULT '1',
   article_id INTEGER NOT NULL,
   image_id INTEGER,
   \`position\` TEXT DEFAULT 'content',
@@ -366,7 +370,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_sqlite_aimg_link ON ${TABLES.articleImages}
 -- ========== 14. GEO monitor - raw answers ==========
 CREATE TABLE IF NOT EXISTS ${TABLES.geoMonitorAnswers} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id INTEGER NOT NULL DEFAULT 1,
+  app_id TEXT NOT NULL DEFAULT '1',
   run_id TEXT NOT NULL,
   model TEXT NOT NULL,
   model_version TEXT,
@@ -387,7 +391,7 @@ CREATE INDEX IF NOT EXISTS idx_sqlite_gma_prompt ON ${TABLES.geoMonitorAnswers} 
 -- ========== 15. GEO monitor - extraction & scoring ==========
 CREATE TABLE IF NOT EXISTS ${TABLES.geoMonitorResults} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id INTEGER NOT NULL DEFAULT 1,
+  app_id TEXT NOT NULL DEFAULT '1',
   run_id TEXT NOT NULL,
   model TEXT NOT NULL,
   prompt_id TEXT NOT NULL,
@@ -413,7 +417,7 @@ CREATE INDEX IF NOT EXISTS idx_sqlite_gmr_flag ON ${TABLES.geoMonitorResults} (a
 -- ========== 16. article plan table ==========
 CREATE TABLE IF NOT EXISTS ${TABLES.articlePlan} (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  app_id INTEGER NOT NULL DEFAULT 1,
+  app_id TEXT NOT NULL DEFAULT '1',
   slug TEXT NOT NULL,
   node_type TEXT NOT NULL DEFAULT 'spoke',
   hub_cluster TEXT,

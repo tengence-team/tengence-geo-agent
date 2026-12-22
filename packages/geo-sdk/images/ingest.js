@@ -52,7 +52,7 @@ async function ingestExternalImage(localPath, opts = {}) {
     width = null,
     height = null,
     sourcePlatform = null,
-    appId = Number(process.env.APP_ID || 1),
+    appId = require('../db/app-id').normalizeAppId(process.env.APP_ID),
     log = console.error,
   } = opts;
 

@@ -45,7 +45,7 @@ function normLang(lang) {
  */
 async function auditLinks(opts = {}) {
   const t = require('../index');
-  const appId = parseInt(opts.appId || process.env.APP_ID || '1', 10);
+  const appId = require('../db/app-id').normalizeAppId(opts.appId || process.env.APP_ID);
   const langs = Array.isArray(opts.langs) && opts.langs.length ? opts.langs.map(normLang) : null;
   const statuses = Array.isArray(opts.statuses) && opts.statuses.length ? opts.statuses : null;
   const siteKey = opts.site || null;
@@ -72,7 +72,7 @@ async function auditLinks(opts = {}) {
     const body = String(r.content_longtext || '');
     if (!body.trim()) continue;
     const lang = normLang(r.lang);
-    const { hard, soft } = md.internalLinkLanguageIssues(body, lang);
+    const { hard, soft } = md.internalLinkLanguageIssues(body, lang, siteKey);
     let wpHard = [];
     let wpPostIdReal = null;
     if (opts.includeWp && Number(r.wp_post_id) > 0) {
@@ -82,7 +82,7 @@ async function auditLinks(opts = {}) {
           return (post.content && (post.content.raw || post.content.rendered)) || '';
         };
         const rawHtml = await fetchWp(r.wp_post_id);
-        wpHard = md.internalLinkLanguageIssues(rawHtml, lang).hard;
+        wpHard = md.internalLinkLanguageIssues(rawHtml, lang, siteKey).hard;
         summary.wpChecked++;
         // wp_post_id pollution (a known pitfall): several language rows of one slug
         // can share ONE wp id, so auditing "the DB's id" may grade another language's
@@ -93,7 +93,7 @@ async function auditLinks(opts = {}) {
             if (real && Number(real.id) !== Number(r.wp_post_id)) {
               wpPostIdReal = Number(real.id);
               const realHtml = await fetchWp(wpPostIdReal);
-              wpHard = md.internalLinkLanguageIssues(realHtml, lang).hard;
+              wpHard = md.internalLinkLanguageIssues(realHtml, lang, siteKey).hard;
             }
           } catch { /* keep the DB-id verdict */ }
         }
@@ -135,7 +135,7 @@ async function auditLinks(opts = {}) {
  */
 async function repairLinks(opts = {}) {
   const t = require('../index');
-  const appId = parseInt(opts.appId || process.env.APP_ID || '1', 10);
+  const appId = require('../db/app-id').normalizeAppId(opts.appId || process.env.APP_ID);
   const dryRun = opts.dryRun !== false; // default is READ-ONLY: a caller must ask to write
   const siteKey = opts.site || null;
 
@@ -180,8 +180,8 @@ async function repairLinks(opts = {}) {
         });
       } catch { deadTargets = []; }
     }
-    const newBody = md.rewriteInternalArticleLinks(row.content_longtext, a.lang);
-    const verify = md.internalLinkLanguageIssues(newBody, a.lang);
+    const newBody = md.rewriteInternalArticleLinks(row.content_longtext, a.lang, siteKey);
+    const verify = md.internalLinkLanguageIssues(newBody, a.lang, siteKey);
     const entry = {
       slug: a.slug, lang: a.lang, wp_post_id: row.wp_post_id || null,
       before, after: verify.hard.length, changed: newBody !== row.content_longtext,
@@ -223,8 +223,8 @@ async function repairLinks(opts = {}) {
       try {
         const post = await t.wp.api(`/posts/${wpPostId}?_fields=id,status,content`, { siteKey });
         const rawHtml = (post.content && (post.content.raw || post.content.rendered)) || '';
-        const newHtml = md.rewriteInternalArticleLinks(rawHtml, a.lang);
-        const htmlVerify = md.internalLinkLanguageIssues(newHtml, a.lang);
+        const newHtml = md.rewriteInternalArticleLinks(rawHtml, a.lang, siteKey);
+        const htmlVerify = md.internalLinkLanguageIssues(newHtml, a.lang, siteKey);
         entry.wpPostId = wpPostId;
         entry.wpStatus = post.status;
         if (Number(row.wp_post_id) !== wpPostId) entry.wpMappingDrift = `db=${row.wp_post_id} real=${wpPostId}`;
@@ -275,7 +275,7 @@ async function repairLinks(opts = {}) {
  */
 async function repairMalformed(opts = {}) {
   const t = require('../index');
-  const appId = parseInt(opts.appId || process.env.APP_ID || '1', 10);
+  const appId = require('../db/app-id').normalizeAppId(opts.appId || process.env.APP_ID);
   const dryRun = opts.dryRun !== false;
   const siteKey = opts.site || null;
   let wanted = null;
@@ -403,7 +403,7 @@ async function repairMalformed(opts = {}) {
  */
 async function repairMapping(opts = {}) {
   const t = require('../index');
-  const appId = parseInt(opts.appId || process.env.APP_ID || '1', 10);
+  const appId = require('../db/app-id').normalizeAppId(opts.appId || process.env.APP_ID);
   const dryRun = opts.dryRun !== false;
   const siteKey = opts.site || null;
 
@@ -496,7 +496,7 @@ async function repairMapping(opts = {}) {
  */
 async function repairDeadTargets(opts = {}) {
   const t = require('../index');
-  const appId = parseInt(opts.appId || process.env.APP_ID || '1', 10);
+  const appId = require('../db/app-id').normalizeAppId(opts.appId || process.env.APP_ID);
   const dryRun = opts.dryRun !== false;
   const siteKey = opts.site || null;
   const replace = opts.replace && typeof opts.replace === 'object' ? opts.replace : {};
@@ -543,8 +543,8 @@ async function repairDeadTargets(opts = {}) {
     for (const p of plan) {
       newBody = newBody.replace(new RegExp(`blog/article/${p.dead}(?=/|[?#"'\\)]|$)`, 'gi'), `blog/article/${p.live}`);
     }
-    newBody = md.rewriteInternalArticleLinks(newBody, lang);
-    const verify = md.internalLinkLanguageIssues(newBody, lang);
+    newBody = md.rewriteInternalArticleLinks(newBody, lang, siteKey);
+    const verify = md.internalLinkLanguageIssues(newBody, lang, siteKey);
     const entry = { slug: r.slug, lang, plan, refused, changed: newBody !== body, after: verify.hard.length };
     if (verify.hard.length) {
       entry.ok = false;
@@ -570,7 +570,7 @@ async function repairDeadTargets(opts = {}) {
           for (const p of plan) {
             newHtml = newHtml.replace(new RegExp(`blog/article/${p.dead}(?=/|[?#"'\\)]|$)`, 'gi'), `blog/article/${p.live}`);
           }
-          newHtml = md.rewriteInternalArticleLinks(newHtml, lang);
+          newHtml = md.rewriteInternalArticleLinks(newHtml, lang, siteKey);
           if (newHtml !== rawHtml) {
             await t.wp.api(`/posts/${wpPostId}`, { method: 'POST', siteKey, body: { content: newHtml } });
             entry.wp = 'content updated';

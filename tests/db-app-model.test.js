@@ -38,12 +38,12 @@ after(() => {
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
-test('normalizeAppId: null/undefined/empty fall back to "1"; numbers and strings normalize', () => {
+test('normalizeAppId: null/undefined/empty fall back to the legacy tenant; numbers and strings normalize', () => {
   const { normalizeAppId, DEFAULT_APP_ID } = t.db.appId;
-  assert.equal(DEFAULT_APP_ID, '1');
-  assert.equal(normalizeAppId(null), '1');
-  assert.equal(normalizeAppId(undefined), '1');
-  assert.equal(normalizeAppId(''), '1');
+  assert.equal(DEFAULT_APP_ID, 'tengence');
+  assert.equal(normalizeAppId(null), 'tengence');
+  assert.equal(normalizeAppId(undefined), 'tengence');
+  assert.equal(normalizeAppId(''), 'tengence');
   assert.equal(normalizeAppId(1), '1');
   assert.equal(normalizeAppId('  demo-slug '), 'demo-slug');
   assert.equal(normalizeAppId(7), '7');

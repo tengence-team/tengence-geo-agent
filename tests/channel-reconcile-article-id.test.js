@@ -37,6 +37,7 @@ before(() => {
   site.setSitesRoot(TMP);
   process.env.DB_DRIVER = 'sqlite';
   process.env.DB_PATH = path.join(TMP, 'geo.sqlite');
+  process.env.APP_ID = 'tengence';
   site.initSite({ key: 'tengence_test', domain: 'www.tengence.com' });
 });
 
@@ -46,7 +47,7 @@ after(() => {
 });
 
 async function getRow(platform, slug) {
-  return t.db.withConn((conn) => channelPlan.getByKey(conn, 1, platform, slug, 'zh-hans'));
+  return t.db.withConn((conn) => channelPlan.getByKey(conn, 'tengence', platform, slug, 'zh-hans'));
 }
 
 test('map mode records the platform article id (Snowflake-safe string)', async () => {
@@ -79,7 +80,7 @@ test('re-reconcile updates the article id without duplicating the row', async ()
     map: [{ slug: 'rerun-article', lang: 'zh-hans', articleId: '2222222222222222222' }],
   });
   // list() has no slug filter (platform/status/lang only) — filter client-side.
-  const rows = await t.db.withConn((conn) => channelPlan.list(conn, 1, { platform: 'juejin' }));
+  const rows = await t.db.withConn((conn) => channelPlan.list(conn, 'tengence', { platform: 'juejin' }));
   const mine = rows.filter((r) => r.slug === 'rerun-article');
   assert.equal(mine.length, 1, 'upsert must not create a duplicate row');
   assert.equal(mine[0].article_id, '2222222222222222222', 'article id should be updated');
@@ -91,13 +92,13 @@ test('list() applies the slug filter in SQL — LIMIT cannot hide matching rows'
   // Seed >50 other rows, then the target row last (highest id).
   for (let i = 0; i < 55; i++) {
     await t.db.withConn((conn) =>
-      channelPlan.upsert(conn, 1, { platform: 'wechat', slug: `pad-${i}`, status: 'draft' })
+      channelPlan.upsert(conn, 'tengence', { platform: 'wechat', slug: `pad-${i}`, status: 'draft' })
     );
   }
   await t.db.withConn((conn) =>
-    channelPlan.upsert(conn, 1, { platform: 'juejin', slug: 'deep-row', status: 'published' })
+    channelPlan.upsert(conn, 'tengence', { platform: 'juejin', slug: 'deep-row', status: 'published' })
   );
-  const rows = await t.db.withConn((conn) => channelPlan.list(conn, 1, { slug: 'deep-row', limit: 5 }));
+  const rows = await t.db.withConn((conn) => channelPlan.list(conn, 'tengence', { slug: 'deep-row', limit: 5 }));
   assert.equal(rows.length, 1, 'slug query must find the row regardless of LIMIT');
   assert.equal(rows[0].slug, 'deep-row');
 });

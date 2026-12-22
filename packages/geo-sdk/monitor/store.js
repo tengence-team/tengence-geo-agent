@@ -16,8 +16,8 @@
 const { withConn } = require('../db/connection');
 const { TABLES } = require('../db/schema');
 
-/** Current tenant (default 1): SQLite single-file multi-tenant isolation by app_id */
-const APP_ID = parseInt(process.env.APP_ID || '1', 10);
+/** Current tenant: SQLite single-file multi-tenant isolation by app_id */
+const APP_ID = require('../db/app-id').normalizeAppId(process.env.APP_ID);
 
 /**
  * Persist one model's full answers and aggregated results for one run

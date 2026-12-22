@@ -15,7 +15,7 @@ t.site.loadSite();
 const { parseJsonValue } = t.db.value;
 
 // App ID
-const APP_ID = parseInt(process.env.APP_ID || '1');
+const APP_ID = t.db.appId.normalizeAppId(process.env.APP_ID);
 
 /**
  * Format the article list output

@@ -26,9 +26,9 @@ const articleState = require('../article-state');
 const { TABLES } = require('../db/schema');
 const { withConn } = require('../db/connection');
 
-/** Default tenant: process-level APP_ID env var (default 1); SQLite single-file
+/** Default tenant: APP_ID env var (string slug); SQLite single-file
  * multi-tenant isolation is by app_id */
-const DEFAULT_APP_ID = () => Number(process.env.APP_ID || 1);
+const DEFAULT_APP_ID = () => require('../db/app-id').normalizeAppId(process.env.APP_ID);
 
 /** category slug → hub cluster letter (for hub-row annotation; C/D, E/F, G share) */
 const CATEGORY_CLUSTER = {
@@ -114,7 +114,9 @@ async function updateStatus(slug, fields, { appId = DEFAULT_APP_ID(), lang } = {
 async function markQueued(slug, { articleId, wpPostId, queuedAt } = {}, { appId = DEFAULT_APP_ID(), lang } = {}) {
   const ts = queuedAt || new Date();
   const stamp = ts instanceof Date ? ts.toISOString().slice(0, 19).replace('T', ' ') : ts;
-  await articleState.setState({ appId, slug, lang, to: 'queued', wpPostId: wpPostId || null });
+  // State transition only: the article row keeps its OWN post id. The source post id
+  // (wpPostId) is a plan-row mirror for the queue, written via repo.updateStatus below.
+  await articleState.setState({ appId, slug, lang, to: 'queued' });
   const mirror = { queued_at: stamp };
   if (articleId !== undefined && articleId !== null) mirror.article_id = articleId;
   if (wpPostId !== undefined && wpPostId !== null) mirror.wp_post_id = wpPostId;
@@ -261,7 +263,7 @@ async function importPlan(site, opts = {}) {
   const domain = opts.domain || (site.site.site && site.site.site.domain);
   const articleUrl = (slug) => `https://www.${domain}/blog/article/${slug}/`;
 
-  const appId = Number(process.env.APP_ID || 1);
+  const appId = require('../db/app-id').normalizeAppId(process.env.APP_ID);
 
   const report = {
     created: 0,
@@ -478,7 +480,7 @@ async function verify({ appId = DEFAULT_APP_ID() } = {}) {
  * overwritten (the plan table is the matrix-planning source of truth).
  *
  * @param {object} opts
- *   appId          app ID (default 1)
+ *   appId          tenant slug (string)
  *   wpPosts        all WP posts [{slug, id, status, link, date, categories:[id], tags:[id]}]
  *   categoryById   Map(WP category id → slug)
  *   tagById        Map(WP tag id → slug)

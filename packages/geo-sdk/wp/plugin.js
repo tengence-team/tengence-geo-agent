@@ -161,12 +161,16 @@ async function getPostDates(postId, options = {}) {
 
 /**
  * geo language code → plugin language taxonomy code (multilingual v1).
- * @param {string} lang geo DB language code (zh-hans / en / zh-hant)
- * @returns {string} plugin taxonomy code (zh-hans / en / zh-hant)
+ * Built-in plugin codes pass through verbatim; unknown geo codes (de/ja and any
+ * future custom locale) are passed through instead of being force-mapped to the
+ * default, otherwise the language query degrades to the default post and a
+ * translation overwrites the wrong post.
+ * @param {string} lang geo DB language code
+ * @returns {string} plugin taxonomy code
  */
 function toPluginLanguage(lang) {
-  const map = { 'zh-hans': 'zh-hans', 'en': 'en', 'zh-hant': 'zh-hant' };
-  return map[lang] || 'zh-hans';
+  const map = { 'zh-hans': 'zh-hans', 'en': 'en', 'zh-hant': 'zh-hant', 'de': 'de', 'ja': 'ja' };
+  return map[lang] || lang;
 }
 
 /**
