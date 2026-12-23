@@ -903,6 +903,48 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
     }
   }
 
+  // 1c. merged-heading guard (2026-12-23 incident): a section heading that still
+  // carries its intro paragraph renders as a large heading (h2 26px / h3 19px) on
+  // the detail page. H1 (article title) is excluded; only ## / ### / #### body
+  // sections are scanned.
+  //   - HARD: a heading carries a CJK period 。 mid-title (the lead sentence was
+  //     glued onto the title) — unambiguous merge, blocks publishing.
+  //   - SOFT: internal ！/？ not at the trailing edge, CJK > 30 chars, or a
+  //     colon-guided title with > 18 CJK chars (likely glued; flagged for review).
+  {
+    const gluedPeriod = [];
+    const softGlue = [];
+    for (const line of md.split('\n')) {
+      const m = line.match(/^(#{2,4})\s+(.*)$/);
+      if (!m) continue;
+      const title = m[2]
+        .replace(/\*\*/g, '')
+        .replace(/\[[^\]]*\]\([^)]*\)/g, '$1')
+        .replace(/^\d+(\.\d+)?[.、]?\s*/, '')
+        .trim();
+      const cjk = (title.match(/[一-龥ぁ-んァ-ヶ]/g) || []).length;
+      const internalMark = /[！？]/.test(title.replace(/[！？]\s*$/, ''));
+      const colonLead = /：\s*$/.test(title) && cjk > 18;
+      if (/[。]/.test(title)) {
+        gluedPeriod.push(title);
+      } else if (internalMark || cjk > 30 || colonLead) {
+        softGlue.push(title);
+      }
+    }
+    if (gluedPeriod.length) {
+      rows.push([
+        'headings: no intro paragraph glued into the title (CJK 。 inside a heading)',
+        gluedPeriod.length + ' merged heading(s): ' + gluedPeriod.join(' | ').slice(0, 300),
+        false,
+        false,
+        true,
+      ]);
+    }
+    if (softGlue.length) {
+      warns.push('Heading looks glued to its intro paragraph: ' + softGlue.join(' | ').slice(0, 300) + ' — keep the title short and move the lead sentence to the paragraph below');
+    }
+  }
+
   // 2. opening summary blockquote (the first non-empty content after the H1 should
   // be `> **摘要**：…`, the authoring source of the GEO ai_summary)
   const firstContent = md
