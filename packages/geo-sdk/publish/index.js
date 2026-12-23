@@ -658,9 +658,12 @@ function checkSlugExistsInDB(connection, slug, excludeId = null, lang = null) {
 /**
  * Smart WordPress article lookup (per language)
  * Supports exact and fuzzy matching (handles slugs with numeric suffixes).
- * Multi-language: for translations (lang not zh-hans) the plugin multilingual query
- * API resolves slug+lang and fuzzy matching is disabled (a wrong-language match
- * is worse than no match); zh-hans keeps the legacy path.
+ * Multi-language: the plugin multilingual query API (slug+lang) is authoritative.
+ * Translations (lang not zh-hans) never fall back to the ambiguous native slug
+ * lookup. zh-hans falls back to the legacy exact/fuzzy slug path only when the
+ * plugin query itself is unavailable (threw); a definitive empty result means
+ * "no own-language post" and creates a new article instead of borrowing another
+ * language's post.
  * @param {string} slug
  * @param {string|null} lang geo language code (default null → legacy behavior)
  */
@@ -673,9 +676,11 @@ async function findPostBySlugSmart(slug, lang = null) {
     // authoritative; no fuzzy matching.
     if (lang) {
       let byLang = null;
+      let pluginUnavailable = false;
       try {
         byLang = await s.t.wp.posts.findPostByLanguage(slug, lang);
       } catch (e) {
+        pluginUnavailable = true;
         s.logger(`  - Plugin language query unavailable for ${slug} (${lang}): ${e.message}`);
       }
       if (byLang && (byLang.id || byLang.wp_post_id)) {
@@ -684,10 +689,18 @@ async function findPostBySlugSmart(slug, lang = null) {
       }
       // translations: never fall back to the ambiguous slug lookup (would risk
       // matching another language's post) — absence means "create new".
-      // zh-hans keeps the legacy exact/fuzzy fallback below only when the plugin
-      // query itself is unavailable; the DB wp_post_id override at the call
-      // site still takes precedence either way.
       if (lang !== 'zh-hans') return null;
+      // zh-hans: an empty authoritative answer means this language has no post
+      // yet → create new. The legacy exact/fuzzy slug lookup below is ambiguous
+      // across languages and is only retained when the plugin query itself threw
+      // (unavailable); a definitive empty result must never borrow another
+      // language's post. The DB wp_post_id override at the call site still takes
+      // precedence either way.
+      if (!pluginUnavailable) {
+        s.logger(`  - No own-language post for ${slug} (${lang}); creating a new article`);
+        return null;
+      }
+      s.logger(`  - Plugin unavailable; falling back to legacy slug lookup for ${slug} (${lang})`);
     }
     // 1. exact match
     const exact = await s.t.wp.posts.findBySlug(slug);
