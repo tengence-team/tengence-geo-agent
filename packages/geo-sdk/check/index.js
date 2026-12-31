@@ -476,7 +476,12 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
   // featured image (AGENTS.md §5-② completeness gate): the articles.featured_image
   // column is authoritative; no featured image = incomplete, hard publish block
   // (since 2026-09-19, triggered by WP1031).
-  const hasFeaturedImage = Boolean(String((dbArticle && dbArticle.featured_image) || fm.featured_image || seo.featured_image || '').trim());
+  // 2026-12-31: do NOT fall back to seo.featured_image. The publish chain only reads
+  // articles.featured_image (db/config.getFull), so a cover URL living only inside
+  // the seo JSON was treated as "present" by the gate but published as no cover.
+  // The gate and publish must share the same source column; fm.featured_image stays
+  // as the draft-time front-matter counterpart to the DB column.
+  const hasFeaturedImage = Boolean(String((dbArticle && dbArticle.featured_image) || fm.featured_image || '').trim());
 
   // Plan C (since 2026-09-15, §2 "FAQ conventions"): key takeaways / FAQ are
   // **written directly into the body**, md authoritative; when the body omits them,
@@ -696,7 +701,7 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
   // and then explodes when the 公众号 draft downloads the cover (ai-marketing incident).
   // Probe the exact URL that will be uploaded once. Network flakes / disabled probe
   // are reported as skipped and pass — never kill a good article over a blip.
-  const coverUrl = String((dbArticle && dbArticle.featured_image) || fm.featured_image || seo.featured_image || '').trim();
+  const coverUrl = String((dbArticle && dbArticle.featured_image) || fm.featured_image || '').trim();
   const coverProbe = hasFeaturedImage ? await require('../util').probeCover(coverUrl) : null;
 
   const rows = [

@@ -103,7 +103,13 @@ async function saveArticleToDatabase(articleId, filePath, options = {}) {
     const synced = syncGeoFromMarkdown(content, prevGeo); // the three GEO blocks follow the body
     const geo = synced.geo || prevGeo;
 
-    const fmFi = (fm && fm.featured_image) ? String(fm.featured_image).trim() : undefined;
+    // 2026-12-31: the featured-image DB column must stay in sync with the seo record.
+    // The publish chain and the completeness gate both read articles.featured_image,
+    // so a cover URL that only sits inside the seo object must still be mirrored to
+    // the column here; otherwise the draft carries a cover in seo.json but publishes
+    // with no cover.
+    const fmFi = (fm && fm.featured_image) ? String(fm.featured_image).trim()
+      : (seo && seo.featured_image ? String(seo.featured_image).trim() : undefined);
 
     console.log(`🔍 GEO updated from Markdown: ${synced.changed.length ? synced.changed.join(' / ') : '(body already contains the three blocks, no change)'}`);
     return {
