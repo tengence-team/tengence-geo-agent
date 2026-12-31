@@ -48,6 +48,8 @@ const {
 const { checkTagSemantics } = require('./tag-semantics');
 // meta_description band fitting (same function the WP publish exit uses)
 const { fitMetaDescription } = require('../content/meta');
+// G21 plain-language / style gate (jargon, filler, translationese, length, double layer)
+const { analyzeStyle, THRESH: STYLE_THRESH } = require('../content/style');
 
 // Latin-script languages measured in whitespace-separated words. zh-hans/zh-hant and
 // Japanese (CJK) stay on character counts — Japanese is not whitespace-separated, so a
@@ -276,6 +278,14 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
   if (!String(md || '').trim()) {
     throw new Error(`Body not found: articles.content_longtext is empty and data/inbox/${LANG}/${slug}.md does not exist`);
   }
+
+  // ===== G21 plain-language / style (2026-12-31) =====
+  // Hard: banned jargon/marketing words. Soft: filler, formulaic openings,
+  // translationese, over-long sentences/paragraphs, lead-and-restate double layer.
+  // Pure functions live in content/style.js; this row assembly stays a thin wrapper.
+  const style = analyzeStyle(md, LANG);
+  const styleThresh = isWordLang(LANG) ? STYLE_THRESH.en : STYLE_THRESH.zh;
+  const styleWordLabel = isWordLang(LANG) ? 'words' : 'chars';
 
   // ===== G18 tag/category topic semantics (2026-11-05, ALWAYS HARD) =====
   const taxCur = taxRows.find((r) => String(r.lang) === LANG) || null;
@@ -702,6 +712,35 @@ async function checkArticle({ slug, dir = 'industry-insights', type = null, lang
     // cannot apply): 1200 words is the "判废" floor of the writing standard.
     ['body length lower bound (hard)', (isWordLang(LANG) ? wc : cn) + ' >= ' + (isWordLang(LANG) ? 1200 : typeInfo.range[0]), (isWordLang(LANG) ? wc : cn) >= (isWordLang(LANG) ? 1200 : typeInfo.range[0]), false, true],
     ['Banned words hit', hits.length ? hits.join('/') : '0', hits.length === 0],
+    // ===== G21 plain-language / style gate (2026-12-31) =====
+    // G21-1 hard: pure jargon / marketing terms must be rewritten before publish
+    // (alwaysHard, same tier as the banned-words row). The rest are advisory: they
+    // point at wording to review and never block a publish. Pure implementation
+    // lives in content/style.js.
+    ['style (G21): banned jargon / marketing terms (hard)',
+      style.hardHits.length ? style.hardHits.map((h) => h.word + '×' + h.count).join(', ') : 'none',
+      style.hardHits.length === 0, false, true],
+    ['style (G21): formulaic opening / closing (advisory)',
+      style.formulaicHits.length ? style.formulaicHits.map((h) => h.word).join(', ') : 'ok',
+      true, true],
+    ['style (G21): hollow intensifiers (advisory)',
+      style.softHits.length ? style.softHits.map((h) => h.word + '×' + h.count).join(', ') : 'ok',
+      true, true],
+    ['style (G21): translationese patterns (advisory)',
+      style.translationeseHits.length ? style.translationeseHits.map((h) => h.word).join(', ') : 'ok',
+      true, true],
+    ['style (G21): average sentence length (advisory)',
+      style.stats.avgSentenceLen + ' ' + styleWordLabel + ' / sentence',
+      style.stats.avgSentenceLen <= styleThresh.avgSentence, true],
+    ['style (G21): over-long sentences (advisory)',
+      style.stats.longSentences + ' over ' + styleThresh.longSentence + ' ' + styleWordLabel,
+      style.stats.longSentences === 0, true],
+    ['style (G21): over-long paragraphs without bullets (advisory)',
+      style.stats.longParagraphs + ' over ' + styleThresh.longParagraph + ' ' + styleWordLabel,
+      style.stats.longParagraphs === 0, true],
+    ['style (G21): lead-and-restate double layer (advisory)',
+      style.doubleLayer.length ? style.doubleLayer.length + ' section(s): ' + style.doubleLayer.slice(0, 3).map((d) => d.head).join(' | ') : 'ok',
+      style.doubleLayer.length === 0, true],
     ['Tengence misdescribed as "search engine"', prodAsEngine, prodAsEngine === 0],
     ['FAQ answers with A: prefix', badA, badA === 0],
     ['front-matter seo four fields', [hasSeoTitle, hasFocusKeyword, hasKeywords, mdl > 0].filter(Boolean).length + '/4', hasSeoTitle && hasFocusKeyword && hasKeywords && mdl > 0],
